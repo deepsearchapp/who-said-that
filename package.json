@@ -1,0 +1,17 @@
+{
+  "name": "@deepsearchapp/who-said-that",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Follow a quote through citations and see which words changed.",
+  "license": "MIT",
+  "repository": "github:deepsearchapp/who-said-that",
+  "type": "module",
+  "engines": { "node": ">=22" },
+  "bin": { "who-said-that": "src/cli.js" },
+  "files": ["src", "examples", "SKILL.md", "art/cover.png"],
+  "scripts": {
+    "demo": "node src/cli.js demo",
+    "test": "node --test test/*.test.js",
+    "test:live": "node test/live.js"
+  }
+}
