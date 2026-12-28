@@ -8,7 +8,7 @@
   "type": "module",
   "engines": { "node": ">=22" },
   "bin": { "who-said-that": "src/cli.js" },
-  "files": ["src", "examples", "SKILL.md", "art/cover.png"],
+  "files": ["src", "examples", "SKILL.md", "art/cover.jpg"],
   "scripts": {
     "demo": "node src/cli.js demo",
     "test": "node --test test/*.test.js",

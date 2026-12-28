@@ -1,4 +1,4 @@
-![Who Said That? An article dropped “not” from a fictional meeting record.](art/cover.png)
+![Who Said That? A set of wind-up teeth on feet, caught in the middle of a word](art/cover.jpg)
 
 # Who Said That?
 
