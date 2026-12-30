@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { mkdtempSync, writeFileSync, rmSync } from 'node:fs'
+import { readFileSync, mkdtempSync, writeFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
@@ -50,4 +50,11 @@ test('reject unsafe network specs and oversized, binary or empty sources', () =>
 })
 test('missing command in JSON mode is an error', () => {
   assert.ok(run(2).error)
+})
+
+test('--version matches package.json', () => {
+  const { version } = JSON.parse(readFileSync('package.json', 'utf8'))
+  const result = spawnSync(process.execPath, ['src/cli.js', '--version'], { encoding: 'utf8' })
+  assert.equal(result.status, 0, result.stderr)
+  assert.equal(result.stdout.trim(), version)
 })
