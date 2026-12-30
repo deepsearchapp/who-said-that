@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { readFileSync } from 'node:fs'
 import { parseArgs, stripVTControlCharacters } from 'node:util'
 import { fileURLToPath } from 'node:url'
 import { source } from './sources.js'
@@ -17,6 +18,7 @@ IDs are file stems or rfcNUMBER. Pass every source explicitly.
   --require-primary  Exit 1 unless the designated source contains the quote
                      and is reachable when --from is set
   --json             Return a report or error object
+  --version          Print the version
   --help             Show this guide`
 
 function render(report) {
@@ -46,9 +48,13 @@ function printable(value) {
 async function run() {
   const {values, positionals: [command, query, ...files]} = parseArgs({allowPositionals: true, options: {
     from: {type: 'string'}, primary: {type: 'string'}, claim: {type: 'boolean'},
-    'require-primary': {type: 'boolean'}, json: {type: 'boolean'}, help: {type: 'boolean'}
+    'require-primary': {type: 'boolean'}, json: {type: 'boolean'}, help: {type: 'boolean'}, version: {type: 'boolean'}
   }})
   if (values.help || process.argv.length === 2) return console.log(help)
+  if (values.version) {
+    const {version} = JSON.parse(readFileSync(new URL('../package.json', import.meta.url)))
+    return console.log(values.json ? JSON.stringify({version}) : version)
+  }
   let options = {query, from: values.from, primary: values.primary, claim: values.claim}
   if (command === 'demo') {
     if (query !== undefined || Object.keys(values).some(k => k !== 'json')) throw Error('demo accepts only --json')
