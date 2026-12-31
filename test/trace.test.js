@@ -45,6 +45,24 @@ test('HTTPS citations resolve against supplied captions without fetching', () =>
   assert.deepEqual(r.missing, [])
 })
 
+test('file links count with a directory or a title', () => {
+  for (const link of ['../records/record.txt', '/srv/record.md#vote', 'record.txt "The record"', "./a/record.txt 'x'"]) {
+    const r = check({news:'Water is safe [report](' + link + ')', record:'Water is safe.'})
+    assert.equal(r.primaryResult, 'verbatim', link)
+    assert.deepEqual(r.missing, [])
+  }
+  const lost = check({news:'Water is safe [report](../records/lost.txt "Lost")', record:'Water is safe.'})
+  assert.equal(lost.primaryResult, 'unlinked')
+  assert.deepEqual(lost.missing, ['lost'])
+})
+
+test('a web address is not a link to a local file', () => {
+  for (const link of ['http://example.org/record.txt', '//example.org/record.txt', 'https://example.org/record.txt', 'page?file=a/record.txt'])
+    assert.equal(check({news:'Water is safe [report](' + link + ')', record:'Water is safe.'}).primaryResult, 'unlinked', link)
+  const r = check({news:'Water is safe [report](https://example.org/test "Report")', record:'Source: https://example.org/test\nWater is safe.'})
+  assert.equal(r.primaryResult, 'verbatim')
+})
+
 test('reject ambiguous captures and credentialed labels', () => {
   const text = 'Source: https://example.org/\nWater is safe.'
   assert.throws(() => check({news:text, record:text}), /Duplicate/)
