@@ -53,12 +53,13 @@ function sourceUrl(text) {
 
 function references(paragraph, id, byUrl) {
   const refs = new Set()
-  const pattern = /\[@([\w-]+)\]|\]\((?:\.\/)?([\w-]+)\.(?:md|txt)(?:#[^\s)]*)?\)|\bRFC\s*([1-9]\d{0,4})\b/gi
+  // Only the file stem matters. Directories and link titles are skipped, never resolved.
+  const pattern = /\[@([\w-]+)\]|\]\((?!\/\/)(?:[^\s():?#]*\/)?([\w-]+)\.(?:md|txt)(?:#[^\s)]*)?(?:\s+(?:"[^"]*"|'[^']*'))?\)|\bRFC\s*([1-9]\d{0,4})\b/gi
   for (const [, key, file, rfc] of paragraph.matchAll(pattern)) {
     const ref = key ?? file ?? 'rfc' + rfc
     if (ref !== id) refs.add(ref)
   }
-  for (const [, link] of paragraph.matchAll(/\]\((https:\/\/[^\s)]+)\)/gi)) {
+  for (const [, link] of paragraph.matchAll(/\]\((https:\/\/[^\s)]+)(?:\s+(?:"[^"]*"|'[^']*'))?\)/gi)) {
     try {
       const url = new URL(link)
       if (url.username || url.password || url.search) continue
