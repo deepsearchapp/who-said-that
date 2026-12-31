@@ -67,7 +67,7 @@ Add `--json` to `demo` or `trace`. The version 1 report includes the query, mode
 
 | primaryResult | Meaning |
 | --- | --- |
-| verbatim | The selected record contains the text, with whitespace folded. Case and punctuation matter. |
+| verbatim | The selected record contains the text, with whitespace folded. Case and punctuation matter, but straight and curly quotes and apostrophes count as the same. |
 | candidate | Related wording only. Inspect the edits and context. |
 | none | No qualifying passage in the selected record. |
 | unlinked | No path from the specified start. Check the source's own match separately. |
