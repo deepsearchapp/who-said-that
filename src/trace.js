@@ -1,11 +1,15 @@
 // Search within a paragraph. Preserve original spelling and line numbers for review.
 const clean = s => s.trim().replace(/\s+/gu, ' ')
 const words = s => s.match(/[\p{L}\p{M}\p{N}]+(?:[’'.-][\p{L}\p{M}\p{N}]+)*|[%$£€¥+−-]/gu) ?? []
-const fold = s => s.normalize('NFC').toLowerCase()
+// Published text curls the quotes and apostrophes that people type straight.
+// One character replaces one character, so positions stay valid.
+const straight = s => s.replace(/[‘’]/gu, "'").replace(/[“”]/gu, '"')
+const fold = s => straight(s.normalize('NFC')).toLowerCase()
 const sensitive = /^(?:not|never|no|without|cannot|must|can|may|will|only|unless|except|at|least|most|up|to|before|after|over|under|should|could|would|more|less|than|all|some|none|if|or|and|per|.*n['’]t)$/iu
 
 // A minimum insertion/deletion script over the displayed words.
-function compare(a, b) {
+function compare(before, after) {
+  const [a, b] = [before, after].map(list => list.map(s => straight(s.normalize('NFC'))))
   const dp = Array.from({length: a.length + 1}, () => new Uint16Array(b.length + 1))
   for (let i = a.length - 1; i >= 0; i--)
     for (let j = b.length - 1; j >= 0; j--)
@@ -15,7 +19,7 @@ function compare(a, b) {
   while (i < a.length || j < b.length) {
     if (a[i] === b[j]) { i++; j++; continue }
     const drop = j === b.length || (i < a.length && dp[i+1][j] >= dp[i][j+1])
-    const word = drop ? a[i++] : b[j++]
+    const word = drop ? before[i++] : after[j++]
     edits.push({in: drop ? 'query' : 'source', word,
       flag: /[\p{N}%$£€¥+−-]/u.test(word) ? 'quantity-or-symbol' :
         sensitive.test(word) ? 'qualifier' : null})
@@ -70,7 +74,7 @@ function references(paragraph, id, byUrl) {
 function locate({text, id}, query, tokens, claim, byUrl) {
   const needle = new Set(tokens.map(fold))
   let best, exactCount = 0
-  const escaped = query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  const escaped = straight(query).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
   const literal = new RegExp('(?<![\\p{L}\\p{M}\\p{N}_])' + escaped + '(?![\\p{L}\\p{M}\\p{N}_])', 'gu')
   for (let {start, lines} of paragraphs(text)) {
     if (start === 1 && sourceUrl(lines[0])) {
@@ -80,7 +84,7 @@ function locate({text, id}, query, tokens, claim, byUrl) {
     }
     const paragraph = clean(lines.join(' '))
     let hit
-    for (const {index} of paragraph.matchAll(literal)) {
+    for (const {index} of straight(paragraph).matchAll(literal)) {
       // A price of 20 is not a verbatim match for 20.99.
       const end = index + query.length
       if (/\d$/.test(query) && /^[.,]\d/.test(paragraph.slice(end, end + 2))) continue
@@ -90,7 +94,7 @@ function locate({text, id}, query, tokens, claim, byUrl) {
     }
     if (best?.literal) continue
     if (hit !== undefined) {
-      best = {literal: true, paragraph, start, lines, index: hit, passage: query}
+      best = {literal: true, paragraph, start, lines, index: hit, passage: paragraph.slice(hit, hit + query.length)}
       continue
     }
     // Small overlapping windows keep long or unpunctuated inputs bounded.

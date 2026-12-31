@@ -69,6 +69,21 @@ test('literal punctuation, Unicode boundaries and case', () => {
   assert.equal(r.primaryResult, 'candidate')
 })
 
+test('straight and curly quotes are the same text', () => {
+  const r = check({news:'They said "we can\'t open it" [@record]', record:'They said “we can’t\nopen it” today.'},
+    {query:'They said "we can\'t open it"'})
+  assert.equal(r.primaryResult, 'verbatim')
+  assert.equal(r.sources[1].passage, 'They said “we can’t open it”')
+  assert.deepEqual(r.sources[1].lines, [1,2])
+})
+
+test('a curly apostrophe is not an edit', () => {
+  const r = check({news:'We don\'t expect the old bridge to open [@record]', record:'We don’t expect the bridge to open.'},
+    {query:'We don\'t expect the old bridge to open'})
+  assert.equal(r.primaryResult, 'candidate')
+  assert.deepEqual(r.sources[1].edits, [{in: 'query', word: 'old', flag: null}])
+})
+
 test('claim mode admits lower overlap', () => {
   const docs = {news:'Local trains run less often [@record]', record:'Local trains depart hourly.'}
   const query = 'Local trains run less often'
