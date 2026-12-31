@@ -48,6 +48,24 @@ test('reject unsafe network specs and oversized, binary or empty sources', () =>
     }
   } finally { rmSync(dir,{recursive:true}) }
 })
+test('the gate reads Markdown and refuses a quote that leaves words out', () => {
+  const dir = mkdtempSync(join(tmpdir(),'quote-check-'))
+  try {
+    const file = join(dir,'record.md')
+    writeFileSync(file,'> The bridge will **not**\n> reopen on Friday.\n')
+    const gate = [file,'--primary','record','--require-primary']
+    assert.equal(run(0,'trace','The bridge will not reopen on Friday.',...gate).primaryResult, 'verbatim')
+    const r = run(1,'trace','The bridge will … reopen on Friday.',...gate)
+    assert.equal(r.primaryResult, 'abridged')
+    assert.deepEqual(r.sources[0].marks, [{mark:'…', source:'not'}])
+  } finally { rmSync(dir,{recursive:true}) }
+})
+test('the text report says what stands in the source', () => {
+  const report = query => spawnSync(process.execPath, ['src/cli.js','trace',query,args[4]], {encoding:'utf8'}).stdout
+  assert.match(report('The bridge will … reopen on Friday.'), /abridged\n.*\n  Compare: The bridge will not reopen on Friday\.\n  … stands for: not\n\n/)
+  assert.match(report('Inspectors will revisit the site.'), /abridged\n.*\n  Compare: Inspectors will revisit the site\n  The sentence goes on: on Monday\.\n\n/)
+  assert.match(report('The bridge will not, reopen on Friday.'), /candidate\n.*\n  Compare: .*\n  Same words, other punctuation\n\n/)
+})
 test('missing command in JSON mode is an error', () => {
   assert.ok(run(2).error)
 })

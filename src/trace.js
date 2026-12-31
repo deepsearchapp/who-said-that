@@ -1,45 +1,8 @@
-// Search within a paragraph. Preserve original spelling and line numbers for review.
-const clean = s => s.trim().replace(/\s+/gu, ' ')
-const words = s => s.match(/[\p{L}\p{M}\p{N}]+(?:[’'.-][\p{L}\p{M}\p{N}]+)*|[%$£€¥+−-]/gu) ?? []
-// Published text curls the quotes and apostrophes that people type straight.
-// One character replaces one character, so positions stay valid.
-const straight = s => s.replace(/[‘’]/gu, "'").replace(/[“”]/gu, '"')
-const fold = s => straight(s.normalize('NFC')).toLowerCase()
+import { align, literal, lower, parse, straight, words } from './match.js'
+import { clean, read, tidy } from './text.js'
+
 const sensitive = /^(?:not|never|no|without|cannot|must|can|may|will|only|unless|except|at|least|most|up|to|before|after|over|under|should|could|would|more|less|than|all|some|none|if|or|and|per|.*n['’]t)$/iu
-
-// A minimum insertion/deletion script over the displayed words.
-function compare(before, after) {
-  const [a, b] = [before, after].map(list => list.map(s => straight(s.normalize('NFC'))))
-  const dp = Array.from({length: a.length + 1}, () => new Uint16Array(b.length + 1))
-  for (let i = a.length - 1; i >= 0; i--)
-    for (let j = b.length - 1; j >= 0; j--)
-      dp[i][j] = a[i] === b[j] ? 1 + dp[i+1][j+1] : Math.max(dp[i+1][j], dp[i][j+1])
-  const edits = []
-  let i = 0, j = 0
-  while (i < a.length || j < b.length) {
-    if (a[i] === b[j]) { i++; j++; continue }
-    const drop = j === b.length || (i < a.length && dp[i+1][j] >= dp[i][j+1])
-    const word = drop ? before[i++] : after[j++]
-    edits.push({in: drop ? 'query' : 'source', word,
-      flag: /[\p{N}%$£€¥+−-]/u.test(word) ? 'quantity-or-symbol' :
-        sensitive.test(word) ? 'qualifier' : null})
-  }
-  return edits
-}
-
-function* paragraphs(text) {
-  let start = 1, lines = []
-  for (const line of text.split(/\r\n?|\n/u)) {
-    if (line.trim()) {
-      lines.push(line)
-    } else {
-      if (lines.length) yield {start, lines}
-      start += lines.length + 1
-      lines = []
-    }
-  }
-  if (lines.length) yield {start, lines}
-}
+const dots = String.raw`(?:…|\.(?: ?\.){2,3})`
 
 // A capture can identify itself on its first line. URLs are labels only.
 function sourceUrl(text) {
@@ -72,77 +35,151 @@ function references(paragraph, id, byUrl) {
   return [...refs]
 }
 
-function locate({text, id}, query, tokens, claim, byUrl) {
-  const needle = new Set(tokens.map(fold))
-  let best, exactCount = 0
-  const escaped = straight(query).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-  const literal = new RegExp('(?<![\\p{L}\\p{M}\\p{N}_])' + escaped + '(?![\\p{L}\\p{M}\\p{N}_])', 'gu')
-  for (let {start, lines} of paragraphs(text)) {
-    if (start === 1 && sourceUrl(lines[0])) {
-      lines.shift()
-      start++
-      if (!lines.length) continue
-    }
-    const paragraph = clean(lines.join(' '))
-    let hit
-    for (const {index} of straight(paragraph).matchAll(literal)) {
+// The marks around a quote and a comma at its end belong to the text that quotes it.
+// A full stop at the end is part of the quote. It says that the sentence ends there.
+const edges = new RegExp(String.raw`^['"‘’“”\s]*(?:${dots}\s*)?(.*?)['"‘’“”\s]*(?:${dots}|(\.))?[,'"‘’“”\s]*$`, 'su')
+const short = s => s.length > 300 ? s.slice(0, 150).trimEnd() + ' … ' + s.slice(-150).trimStart() : s
+const unbroken = s => s.replaceAll('\n', '')
+
+function exact(doc, quote, stop) {
+  let cut
+  for (const view of doc.views) {
+    const text = straight(view.text)
+    let found, exactCount = 0
+    for (const {0: hit, index} of text.matchAll(literal(quote))) {
+      const to = index + hit.length
       // A price of 20 is not a verbatim match for 20.99.
-      const end = index + query.length
-      if (/\d$/.test(query) && /^[.,]\d/.test(paragraph.slice(end, end + 2))) continue
-      if (/^\d/.test(query) && /\d[.,]$/.test(paragraph.slice(Math.max(0, index - 2), index))) continue
-      exactCount++
-      hit ??= index
-    }
-    if (best?.literal) continue
-    if (hit !== undefined) {
-      best = {literal: true, paragraph, start, lines, index: hit, passage: paragraph.slice(hit, hit + query.length)}
-      continue
-    }
-    // Small overlapping windows keep long or unpunctuated inputs bounded.
-    for (const sentence of paragraph.split(/(?<=[.!?:])\s+/u)) {
-      const parts = sentence.split(' ')
-      const width = Math.max(36, tokens.length * 2)
-      for (let pos = 0; pos < parts.length; pos += width / 2) {
-        const chunk = parts.slice(pos, pos + width)
-        const passage = chunk.join(' ')
-        if (passage.length > 2000) continue
-        const terms = new Set(words(passage).map(fold))
-        let shared = 0
-        for (const term of terms) if (needle.has(term)) shared++
-        const score = 2 * shared / (needle.size + terms.size)
-        if (shared >= 2 && shared / needle.size >= (claim ? 0.3 : 0.5) &&
-            score > (best?.score ?? 0)) {
-          best = {literal: false, score, passage, paragraph, start, lines, index: paragraph.indexOf(passage)}
-        }
-        if (pos + width >= parts.length) break
+      if (/\p{N}$/u.test(quote) && /^[.,]\p{N}/u.test(text.slice(to, to + 2))) continue
+      if (/^\p{N}/u.test(quote) && /\p{N}[.,]$/u.test(text.slice(Math.max(0, index - 2), index))) continue
+      const rest = stop ? straight(view.after(to).slice(0, 20)) : ''
+      if (/^['")\]]*\?/u.test(rest)) continue
+      if (rest && !/^[\s'")\]]*[.!…]/u.test(rest)) {
+        cut ??= {match: 'abridged', view, from: index, to, marks: [{mark: '.', source: short(view.sentence(to))}]}
+        continue
       }
+      exactCount++
+      if (found) continue
+      // Show the last mark of the sentence, and the one that closes a quotation inside the quote.
+      const inside = text.slice(index, to).split('"').length % 2 ? '' : '"?'
+      const [end] = new RegExp((stop ? '^\\.?' : '^') + inside, 'u').exec(text.slice(to, to + 2))
+      found = {match: 'verbatim', view, from: index, to: to + end.length}
     }
+    if (found) return {...found, exactCount}
   }
-  if (!best) return {match: 'none', references: []}
-  const {paragraph, passage, index, start, lines} = best
-  let first = start, last = start, offset = 0
-  for (const line of lines) {
-    offset += clean(line).length
-    if (offset <= index) first++
-    if (offset >= index + passage.length) break
-    offset++
-    last++
-  }
-  const left = Math.max(0, index - 140), right = index + passage.length + 140
-  return {
-    match: best.literal ? 'verbatim' : 'candidate',
-    exactCount, lines: [first, last], passage,
-    context: (left ? '…' : '') + paragraph.slice(left, right) + (right < paragraph.length ? '…' : ''),
-    edits: best.literal ? [] : compare(tokens, words(passage)),
-    references: references(paragraph, id, byUrl)
-  }
+  return cut
 }
 
+// Say which words changed and what stands in the source at the marks of the quote.
+function compare(view, quote, source, whole) {
+  const {tokens, notes} = quote
+  const steps = align(quote, source, whole)
+  const matched = steps.filter(s => s.cost <= 30 && s.note < 0)
+  const terms = new Set(matched.map(s => lower(tokens[s.token].word)))
+  const needle = new Set(tokens.filter(t => t.note === undefined).map(t => lower(t.word)))
+  if (!whole && (terms.size < 2 || terms.size / needle.size < 0.5)) return
+  if (!whole) {
+    // Show the words that stand where the first or last words of the quote were replaced.
+    const first = steps.indexOf(matched[0]), last = steps.indexOf(matched.at(-1))
+    const lost = part => part.filter(s => s.note < 0).length
+    const lead = [], tail = []
+    for (let j = steps[first].word; lead.length < lost(steps.slice(0, first)) && j && view.adjacent(source[j - 1].to, source[j].from); j--)
+      lead.unshift({word: j - 1, note: -1})
+    for (let j = steps[last].word; tail.length < lost(steps.slice(last + 1)) && source[j + 1] && view.adjacent(source[j].to, source[j + 1].from); j++)
+      tail.push({word: j + 1, note: -1})
+    steps.splice(last + 1, 0, ...tail)
+    steps.splice(first, 0, ...lead)
+  }
+  const used = steps.filter(s => s.word !== undefined).map(s => s.word)
+  const from = source[used[0]].from, to = source[used.at(-1)].to
+  const edits = [], marks = []
+  let gone = [], extra = []
+  const flush = () => { edits.push(...gone, ...extra); gone = []; extra = [] }
+  const edit = (side, word) => ({in: side, word: unbroken(word),
+    flag: /[\p{N}%$£€¥+−-]/u.test(word) ? 'quantity-or-symbol' : sensitive.test(word) ? 'qualifier' : null})
+  const stands = notes.map(() => [])
+  for (const step of steps) {
+    const token = tokens[step.token], word = source[step.word]
+    if (step.note >= 0) { if (word) stands[step.note].push(step); continue }
+    if (token?.pattern && step.cost === 0) marks.push({mark: token.word, source: unbroken(word.word), at: step.token})
+    if (step.cost === 0) { flush(); continue }
+    if (token) gone.push(edit('query', token.word))
+    if (word) extra.push(edit('source', word.word))
+  }
+  flush()
+  let passage = '', shown = from
+  for (const [k, {mark, at}] of notes.entries()) {
+    const size = tokens.filter(t => t.note === k).length
+    if (size && stands[k].filter(s => s.cost === 0).length === size && stands[k].length === size) continue
+    let text = ''
+    if (stands[k].length) {
+      const start = source[stands[k][0].word].from, end = source[stands[k].at(-1).word].to
+      text = view.text.slice(start, end)
+      passage += view.text.slice(shown, start) + short(text)
+      shown = end
+    } else if (at === 0) text = view.sentence(from, true)
+    else if (at + size === tokens.length) text = view.sentence(to)
+    marks.push({mark, source: short(unbroken(text)), at})
+  }
+  // Marks that close a quotation, a bracket or the sentence belong to the last word.
+  passage += view.text.slice(shown, to) + /^['"’”)\]]*[.!?]?['"’”)\]]*/u.exec(view.text.slice(to, to + 9))[0]
+  marks.sort((a, b) => a.at - b.at)
+  return {match: 'candidate', view, from, to, passage: unbroken(passage), edits, marks: marks.map(({mark, source}) => ({mark, source}))}
+}
+
+// The passage in the whole document that is closest to the quote.
+function closest(doc, quote, stop) {
+  const [view] = doc.views
+  const parsed = parse(quote)
+  const source = words(view.text)
+  if (!source.length) return
+  const found = compare(view, parsed, source)
+  if (!found) return
+  const rest = view.after(found.to)
+  if (found.edits.length || !found.marks.length || stop && /^['"’”)\]]*\?/u.test(rest)) return found
+  if (stop && rest && !/^[\s'"’”)\]]*[.!…]/u.test(rest)) found.marks.push({mark: '.', source: short(view.sentence(found.to))})
+  return {...found, match: 'abridged'}
+}
+
+// The sentence that shares the most words with a claim.
+function related(doc, quote) {
+  const [view] = doc.views
+  const parsed = parse(quote)
+  const needle = new Set(parsed.tokens.map(t => lower(t.word)))
+  // Small overlapping windows keep long or unpunctuated inputs bounded.
+  const width = Math.max(36, parsed.tokens.length * 2)
+  let best
+  for (const {from, to} of view.sentences()) {
+    const source = words(view.text.slice(from, to)).map(w => ({word: w.word, from: from + w.from, to: from + w.to}))
+    for (let i = 0; i < source.length; i += width / 2) {
+      const part = source.slice(i, i + width)
+      const terms = new Set(part.map(w => lower(w.word)))
+      let shared = 0
+      for (const term of terms) if (needle.has(term)) shared++
+      const score = 2 * shared / (needle.size + terms.size)
+      if (shared >= 2 && shared / needle.size >= 0.3 && score > (best?.score ?? 0)) best = {score, part}
+      if (i + width >= source.length) break
+    }
+  }
+  return best && compare(view, parsed, best.part, true)
+}
+
+function locate({text, id, markdown}, {quote, stop}, claim, byUrl) {
+  const doc = read(text, {markdown, skip: sourceUrl(text) ? 1 : 0})
+  const found = exact(doc, quote, stop) ?? (claim ? related(doc, quote) : closest(doc, quote, stop))
+  if (!found) return {match: 'none', references: []}
+  const {match, view, from, to, exactCount = 0, edits = [], marks = []} = found
+  const {lines, context, paragraphs} = doc.place(view.toFile(from), view.toFile(to - 1) + 1)
+  return {match, exactCount, lines, passage: found.passage ?? unbroken(view.text.slice(from, to)), context, edits, marks,
+    references: [...new Set(paragraphs.flatMap(p => references(p, id, byUrl)))]}
+}
+
+const size = 'Use 2–80 words with two distinct terms, up to 500 characters'
 export function trace(documents, {query, claim = false, from, primary}) {
   query = clean(query)
-  const tokens = words(query)
-  if (query.length > 500 || tokens.length > 80 || new Set(tokens.map(fold)).size < 2)
-    throw Error('Use 2–80 words with two distinct terms, up to 500 characters')
+  if (query.length > 500) throw Error(size)
+  const [, quote, stop] = edges.exec(tidy(query).replace(/ ?\[sic\]/giu, ''))
+  const terms = words(quote).map(w => lower(w.word))
+  if (terms.length > 80 || new Set(terms).size < 2) throw Error(size)
   const docs = new Map()
   const byUrl = new Map()
   const indexed = documents.map(doc => {
@@ -151,9 +188,10 @@ export function trace(documents, {query, claim = false, from, primary}) {
     if (url) byUrl.set(url, doc.id)
     return {...doc, url}
   })
-  for (const {id, url, sha256, text} of indexed) {
+  for (const doc of indexed) {
+    const {id, url, sha256} = doc
     if (docs.has(id)) throw Error('Duplicate source ID ' + id)
-    docs.set(id, {id, url, sha256, ...locate({id, text}, query, tokens, claim, byUrl)})
+    docs.set(id, {id, url, sha256, ...locate(doc, {quote, stop}, claim, byUrl)})
   }
   for (const key of [from, primary])
     if (key !== undefined && !docs.has(key)) throw Error('Unknown source ID ' + key)

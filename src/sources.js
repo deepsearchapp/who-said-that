@@ -42,5 +42,5 @@ export async function source(spec) {
   }
   const text = new TextDecoder('utf-8', {fatal: true}).decode(bytes)
   if (!text.trim() || text.includes('\0')) throw Error(id + ' needs nonempty UTF-8 text')
-  return {id, url, text, sha256: createHash('sha256').update(bytes).digest('hex')}
+  return {id, url, text, markdown: /\.md$/i.test(spec), sha256: createHash('sha256').update(bytes).digest('hex')}
 }
