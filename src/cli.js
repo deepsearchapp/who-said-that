@@ -25,7 +25,7 @@ IDs are file stems or rfcNUMBER. Pass every source explicitly.
 function render(report) {
   const out = ['“' + report.query + '”', '']
   for (const doc of report.sources) {
-    const where = doc.lines ? ' L' + [...new Set(doc.lines)].join('–') : ''
+    const where = doc.lines ? ' L' + [...new Set(doc.lines)].join('–') + (doc.section ? '  ·  ' + doc.section : '') : ''
     out.push(doc.id + where + '  ·  ' + doc.match + (doc.id === report.primary ? '  [primary]' : ''))
     if (doc.url) out.push('  ' + doc.url)
     if (report.from) out.push('  ' + (doc.path?.join(' → ') ?? 'No path from ' + report.from))
