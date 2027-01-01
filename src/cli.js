@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url'
 import { source } from './sources.js'
 import { trace } from './trace.js'
 
-const help = `Who Said That? • 1.0.0
+const help = `Who Said That? • 1.1.0
   who-said-that demo [--json]
   who-said-that trace "words to check" SOURCE... [options]
 
