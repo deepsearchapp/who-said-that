@@ -10,7 +10,11 @@ export async function source(spec) {
   if (rfc) {
     id = 'rfc' + rfc[1]
     url = 'https://www.rfc-editor.org/rfc/' + id + '.txt'
-    const res = await fetch(url, {redirect: 'error', signal: AbortSignal.timeout(15000)})
+    const res = await fetch(url, {redirect: 'error', signal: AbortSignal.timeout(15000)}).catch(error => {
+      // Node.js only says "fetch failed". The reason is behind it, such as a proxy that blocks the site.
+      while (error.cause) error = error.cause
+      throw Error('Could not reach www.rfc-editor.org: ' + (error.message || error.code))
+    })
     if (!res.ok || !res.headers.get('content-type')?.startsWith('text/plain')) {
       await res.body?.cancel()
       throw Error(id + ' expected text, HTTP ' + res.status)

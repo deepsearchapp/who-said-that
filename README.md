@@ -49,6 +49,8 @@ node src/cli.js trace 'Inspectors will return Monday' examples/minutes.txt --cla
 
 ## Try public records live
 
+`rfc:` sources come from `www.rfc-editor.org`, through the proxy in `HTTPS_PROXY` if there is one. If a cloud session limits network access, allow that site first.
+
 Compare two formulations of the robustness principle in [RFC 9413](https://www.rfc-editor.org/rfc/rfc9413.txt) and [RFC 793](https://www.rfc-editor.org/rfc/rfc793.txt). Look for “send” versus “do”. This compares wording without asserting a direct citation.
 
 ```sh
