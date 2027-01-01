@@ -115,3 +115,10 @@ test('the proxy from the environment is used, and a blocked site is named', {ski
   assert.equal(code, 2)
   assert.match(stderr, /^who-said-that: Could not reach www\.rfc-editor\.org: .*403/)
 })
+
+const blocked = 'data:text/javascript,globalThis.fetch=async()=>new Response("",{status:403,headers:{"x-deny-reason":"host_not_allowed"}})'
+test('a proxy that answers in place of the site is recognized', () => {
+  const {status, stderr} = spawnSync(process.execPath, ['--import', blocked, 'src/cli.js', 'trace', 'any words', 'rfc:793'], {encoding: 'utf8'})
+  assert.equal(status, 2)
+  assert.match(stderr, /Could not reach www\.rfc-editor\.org: a proxy blocked the request/)
+})
