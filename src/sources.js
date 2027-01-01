@@ -1,6 +1,7 @@
 import { open } from 'node:fs/promises'
 import { basename, extname } from 'node:path'
 import { createHash } from 'node:crypto'
+import { isUtf8 } from 'node:buffer'
 
 const limit = 2 * 1024 * 1024
 export async function source(spec) {
@@ -40,7 +41,10 @@ export async function source(spec) {
       bytes = buffer.subarray(0, size)
     } finally { await file.close() }
   }
-  const text = new TextDecoder('utf-8', {fatal: true}).decode(bytes)
-  if (!text.trim() || text.includes('\0')) throw Error(id + ' needs nonempty UTF-8 text')
+  const utf16 = bytes[0] === 0xff && bytes[1] === 0xfe
+  const encoding = utf16 ? 'utf-16le' : isUtf8(bytes) ? 'utf-8' : rfc && 'latin1'
+  if (!encoding) throw Error(id + ' is not UTF-8 text. Save it again as UTF-8.')
+  const text = new TextDecoder(encoding).decode(bytes)
+  if (!text.trim() || (!rfc && text.includes('\0'))) throw Error(id + ' needs nonempty UTF-8 text')
   return {id, url, text, markdown: /\.md$/i.test(spec), sha256: createHash('sha256').update(bytes).digest('hex')}
 }

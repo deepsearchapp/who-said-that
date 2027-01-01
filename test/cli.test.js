@@ -4,6 +4,7 @@ import { spawnSync } from 'node:child_process'
 import { readFileSync, mkdtempSync, writeFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { source } from '../src/sources.js'
 
 function run(status, ...args) {
   const result = spawnSync(process.execPath, ['src/cli.js', ...args, '--json'], {encoding:'utf8'})
@@ -47,6 +48,24 @@ test('reject unsafe network specs and oversized, binary or empty sources', () =>
       assert.ok(run(2,'trace','two words',file).error)
     }
   } finally { rmSync(dir,{recursive:true}) }
+})
+test('a text file from Windows PowerShell works, other encodings are refused by name', () => {
+  const dir = mkdtempSync(join(tmpdir(),'quote-check-'))
+  try {
+    const file = join(dir,'record.txt')
+    const text = 'The café said “not on Friday.”'
+    writeFileSync(file,'\ufeff' + text,'utf16le')
+    assert.equal(run(0,'trace',text,file,'--primary','record','--require-primary').primaryResult, 'verbatim')
+    writeFileSync(file,text,'latin1')
+    assert.match(run(2,'trace',text,file).error, /^record is not UTF-8 text/)
+  } finally { rmSync(dir,{recursive:true}) }
+})
+test('an old RFC with a Latin-1 letter and control characters can be read', async t => {
+  const {fetch} = globalThis
+  t.after(() => { globalThis.fetch = fetch })
+  const bytes = Buffer.from('E with acute accent becomes \xc9.\f\0','latin1')
+  globalThis.fetch = async () => new Response(bytes,{headers:{'content-type':'text/plain'}})
+  assert.match((await source('rfc:2557')).text, /becomes É\./)
 })
 test('the gate reads Markdown and refuses a quote that leaves words out', () => {
   const dir = mkdtempSync(join(tmpdir(),'quote-check-'))
