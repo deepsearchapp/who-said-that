@@ -16,3 +16,13 @@ if (isUsable && !env.NODE_USE_ENV_PROXY) {
     process.exit(spawnSync(process.execPath, args, {stdio: 'inherit'}).status ?? 1)
   } else console.error(`Node.js ${process.version} can't use ${names[0]}. If requests fail, update Node.js.`)
 }
+
+// Some proxies answer in place of a site they block. Without this it would look as if the site refused.
+const request = globalThis.fetch
+globalThis.fetch = async (...args) => {
+  const response = await request(...args)
+  const isBlocked = ['x-deny-reason', 'x-proxy-error'].some(name => response.headers.has(name))
+  if (response.status !== 403 || !isBlocked) return response
+  await response.body?.cancel()
+  throw Error('a proxy blocked the request')
+}
