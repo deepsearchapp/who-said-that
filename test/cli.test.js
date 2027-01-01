@@ -60,12 +60,12 @@ test('a text file from Windows PowerShell works, other encodings are refused by 
     assert.match(run(2,'trace',text,file).error, /^record is not UTF-8 text/)
   } finally { rmSync(dir,{recursive:true}) }
 })
-test('an old RFC with a Latin-1 letter and control characters can be read', async t => {
+test('old RFCs with Latin-1 letters or padding can be read', async t => {
   const {fetch} = globalThis
   t.after(() => { globalThis.fetch = fetch })
-  const bytes = Buffer.from('E with acute accent becomes \xc9.\f\0','latin1')
+  const bytes = Buffer.from('An accent becomes \xc9.\n\0\0\0\fNext page','latin1')
   globalThis.fetch = async () => new Response(bytes,{headers:{'content-type':'text/plain'}})
-  assert.match((await source('rfc:2557')).text, /becomes É\./)
+  assert.equal((await source('rfc:2557')).text, 'An accent becomes É.\n\fNext page')
 })
 test('the gate reads Markdown and refuses a quote that leaves words out', () => {
   const dir = mkdtempSync(join(tmpdir(),'quote-check-'))

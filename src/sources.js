@@ -44,7 +44,8 @@ export async function source(spec) {
   const utf16 = bytes[0] === 0xff && bytes[1] === 0xfe
   const encoding = utf16 ? 'utf-16le' : isUtf8(bytes) ? 'utf-8' : rfc && 'latin1'
   if (!encoding) throw Error(id + ' is not UTF-8 text. Save it again as UTF-8.')
-  const text = new TextDecoder(encoding).decode(bytes)
-  if (!text.trim() || (!rfc && text.includes('\0'))) throw Error(id + ' needs nonempty UTF-8 text')
+  let text = new TextDecoder(encoding).decode(bytes)
+  if (rfc) text = text.replaceAll('\0', '')
+  if (!text.trim() || text.includes('\0')) throw Error(id + ' needs nonempty UTF-8 text')
   return {id, url, text, markdown: /\.md$/i.test(spec), sha256: createHash('sha256').update(bytes).digest('hex')}
 }
