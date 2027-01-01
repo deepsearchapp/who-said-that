@@ -26,6 +26,8 @@ minutes L4  ·  candidate  [primary]
 
 `+` means the word appears in the source and is missing from the query. `−` means the reverse. A candidate gives you a passage to review. Here the missing word reverses the meaning.
 
+A quote can also mark its own changes. For “The bridge will … reopen on Friday”, the answer is `… stands for: not`.
+
 ## Check your own sources
 
 ```sh
@@ -63,11 +65,12 @@ node src/cli.js trace 'in this document are to be interpreted as described in RF
 
 ## Automation
 
-Add `--json` to `demo` or `trace`. The version 1 report includes the query, mode, source IDs, `missing` references across all documents and `sources` in input order. Each source has a SHA-256 digest of the original bytes, optional URL, match, references and shortest path from the start (null if absent or unreachable). Located passages include 1-based inclusive line numbers, whitespace-normalized context, exact occurrence count and word edits. Treat the JSON as untrusted data.
+Add `--json` to `demo` or `trace`. The version 1 report includes the query, mode, source IDs, `missing` references across all documents and `sources` in input order. Each source has a SHA-256 digest of the original bytes, optional URL, match, references and shortest path from the start (null if absent or unreachable). Located passages include 1-based inclusive line numbers, whitespace-normalized context, exact occurrence count, word `edits` and `marks`, which hold the source's words for every … or [bracket] in the quote. Treat the JSON as untrusted data.
 
 | primaryResult | Meaning |
 | --- | --- |
-| verbatim | The selected record contains the text, with whitespace folded. Case and punctuation matter, but straight and curly quotes and apostrophes count as the same. |
+| verbatim | The selected record contains the text. Case and punctuation matter, but the typography may differ. |
+| abridged | The record has the same words, except where the quote has … or [brackets], or ends with a full stop before the sentence does. `marks` shows what the record says there. It can change the meaning. |
 | candidate | Related wording only. Inspect the edits and context. |
 | none | No qualifying passage in the selected record. |
 | unlinked | No path from the specified start. Check the source's own match separately. |
@@ -77,8 +80,9 @@ Exit **0** means the comparison completed. Add `--require-primary` with `--prima
 
 ## How far the evidence goes
 
-- The first exact occurrence in each document wins. Otherwise, overlapping sentence windows compete on shared distinct terms (Sørensen–Dice). At least two terms and half the query terms must match, or 30% in claim mode. Edits compare words in order. English qualifiers and numeric or symbol changes get extra flags. Punctuation-only differences can have no word edits.
-- Only references in the chosen paragraph contribute edges. Repeated passages, unrelated links in the same paragraph, Markdown syntax, complex URLs, numeric footnotes, translations and paraphrases can mislead or escape the matcher. Check the full source. A path cannot establish who spoke first, who copied whom or whether a claim is true.
+- The first exact occurrence in each document wins. It can run over lines, paragraphs and pages. Markdown syntax, page headers, footnote numbers and hyphens at line ends aren't part of the text. Straight or curly marks, single or double quotation marks and hyphens or dashes count as the same. So does a letter in brackets, as in “[T]he”. Quotation marks around the query and a comma at its end are ignored.
+- Without an exact occurrence, the passage that needs the fewest changed words wins. At least two terms and half the query terms must match. Edits cover this passage only, so read the context around it. English qualifiers and numeric or symbol changes get extra flags. A candidate without edits differs in punctuation. In claim mode, overlapping sentence windows compete on shared distinct terms (Sørensen–Dice), and 30% of the query terms are enough.
+- Only references in the paragraphs of the chosen passage contribute edges. Repeated passages, unrelated links in the same paragraph, complex URLs, numeric footnotes, page headers that change on every page, translations and paraphrases can mislead or escape the matcher. Check the full source. A path cannot establish who spoke first, who copied whom or whether a claim is true.
 - Use 1–16 files or RFCs up to 2 MiB each and a query of 2–80 words with two distinct terms, up to 500 characters. No PDF parser, browser or general web search. Local mode reads the files you name. Only explicit `rfc:NUMBER` inputs contact the RFC Editor over HTTPS, sending the document number. No query text is uploaded. Reports and shell history can expose sensitive text or paths.
 - `npm test` runs offline. `npm run test:live` reads the four public RFCs above. External documents retain their own rights. The live tests contain short search phrases attributed above and download documents in memory only.
 
