@@ -69,13 +69,13 @@ node src/cli.js trace 'in this document are to be interpreted as described in RF
 
 ## Automation
 
-Add `--json` to `demo` or `trace`. The version 1 report includes the query, mode, source IDs, `missing` references across all documents and `sources` in input order. Each source has a SHA-256 digest of the original bytes, optional URL, match, references and shortest path from the start (null if absent or unreachable). Located passages include 1-based inclusive line numbers, the heading of the `section` for RFCs and Markdown files, whitespace-normalized context, exact occurrence count, word `edits` and `marks`, which hold the source's words for every … or [bracket] in the quote. Treat the JSON as untrusted data.
+Add `--json` to `demo` or `trace`. The version 1 report includes the query, mode, source IDs, `missing` references across all documents and `sources` in input order. Each source has a SHA-256 digest of the original bytes, optional URL, match, references and shortest path from the start (null if absent or unreachable). Located passages include 1-based inclusive line numbers, the heading of the `section` for RFCs and Markdown files, whitespace-normalized context, exact occurrence count, word `edits` and `marks`, which hold the source's words for every … or [bracket] in the quote. Its final full stop and, in a `candidate`, its first capital letter count as marks too, if the source's sentence goes on or begins earlier. Treat the JSON as untrusted data.
 
 | primaryResult | Meaning |
 | --- | --- |
 | verbatim | The selected record contains the text. Case and punctuation matter, but the typography may differ. |
 | abridged | The record has the same words, except where the quote has … or [brackets], or ends with a full stop before the sentence does. `marks` shows what the record says there. It can change the meaning. |
-| candidate | Related wording only. Inspect the edits and context. |
+| candidate | Related wording only. Inspect the edits, the `marks` and the context. |
 | none | No qualifying passage in the selected record. |
 | unlinked | No path from the specified start. Check the source's own match separately. |
 | unspecified | No primary record designated. |
@@ -84,7 +84,7 @@ Exit **0** means the comparison completed. Add `--require-primary` with `--prima
 
 ## How far the evidence goes
 
-- The first exact occurrence in each document wins. It can run over lines, paragraphs and pages. Markdown syntax, page headers, footnote numbers and hyphens at line ends aren't part of the text. Straight or curly marks, single or double quotation marks and hyphens or dashes count as the same. So does a letter in brackets, as in “[T]he”. Quotation marks around the query and a comma at its end are ignored.
+- The first exact occurrence in each document wins. It can run over lines, paragraphs and pages. Markdown syntax, page headers, footnote numbers and hyphens at line ends aren't part of the text. Quotation marks count as the same in every form, such as "…", ‘…’, „…“ or « … », and so do hyphens and dashes. A letter in brackets counts as that letter, as in “[T]he”. Quotation marks around the query and a comma at its end are ignored. A full stop at its end also fits where a quotation in the source ends with a comma, as in “It opens on Friday,” she said.
 - Without an exact occurrence, the passage that needs the fewest changed words wins. At least two terms and half the query terms must match. Edits cover this passage only, so read the context around it. English qualifiers and numeric or symbol changes get extra flags. A candidate without edits differs in punctuation. In claim mode, overlapping sentence windows compete on shared distinct terms (Sørensen–Dice), and 30% of the query terms are enough.
 - Only references in the paragraphs of the chosen passage contribute edges. Repeated passages, unrelated links in the same paragraph, complex URLs, labels without a link in the list, page headers that change on every page, translations and paraphrases can mislead or escape the matcher. Check the full source. A path cannot establish who spoke first, who copied whom or whether a claim is true.
 - Use 1–16 files or RFCs up to 2 MiB each and a query of 2–80 words with two distinct terms, up to 500 characters. No PDF parser, browser or general web search. Local mode reads the files you name. Only explicit `rfc:NUMBER` inputs contact the RFC Editor over HTTPS, sending the document number. No query text is uploaded. Reports and shell history can expose sensitive text or paths.
