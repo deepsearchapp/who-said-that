@@ -103,11 +103,11 @@ function inline(text, labels, hide) {
 
 // A footnote number follows the mark at the end of a phrase without a space. Art.5 is not one.
 const footnote = new RegExp([
-  /(?<=\p{L}{4}\.|\p{L}[.)]?[,;:!?'"’”])\d{1,3}(?=\s|$)/,
-  /(?<=\p{L}\.)\d{1,3}(?= ["“‘'(]?\p{Lu})/,
-  /(?<=\p{L}[.)]?[.,;:!?'"’”])(?:[⁰¹²³⁴-⁹]+|(?:\[\d{1,3}\])+)/
+  /(?<=\p{L}{4}\.|\p{L}[.)]?[,;:!?'"’”“«»])\d{1,3}(?=\s|$)/,
+  /(?<=\p{L}\.)\d{1,3}(?= ["“„«»‘'(]?\p{Lu})/,
+  /(?<=\p{L}[.)]?[.,;:!?'"’”“«»])(?:[⁰¹²³⁴-⁹]+|(?:\[\d{1,3}\])+)/
 ].map(r => r.source).join('|'), 'gu')
-const sentence = /\S.*?(?:(?<=[.!?:]['"’”)\]]{0,4})(?=\s)|$)/gsu
+export const sentence = /\S.*?(?:(?<=[.!?:]['"‘’“”«»)\]]{0,4})(?=\s)|$)/gsu
 
 // The last place in a rising list that is not above x.
 function last(list, x) {
@@ -149,11 +149,11 @@ function view(shown, paragraphs, hidden) {
     text, toFile, after,
     // What is left of the sentence before or after a position.
     sentence(x, before) {
-      if (!before) return after(x).replace(/^[\s,;:'"’”)\]]+/u, '').match(sentence)?.[0] ?? ''
+      if (!before) return after(x).replace(/^[‘“«]?[\s,;:'"’”»)\]]*/u, '').match(sentence)?.[0] ?? ''
       const start = text.slice(fromFile(paragraph(x).from), x)
       return start.match(sentence)?.at(-1).trim() ?? ''
     },
-    adjacent: (a, b) => paragraph(a - 1) === paragraph(b) && !/[.!?:;]['"’”)\]]*\s/u.test(text.slice(a, b)),
+    adjacent: (a, b) => paragraph(a - 1) === paragraph(b) && !/[.!?:;]['"‘’“”«»)\]]*\s/u.test(text.slice(a, b)),
     *sentences() {
       for (const p of paragraphs) {
         const from = fromFile(p.from)

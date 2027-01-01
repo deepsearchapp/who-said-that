@@ -87,6 +87,7 @@ test('the text report says what stands in the source', () => {
   assert.match(report('The bridge will … reopen on Friday.'), /abridged\n.*\n  Compare: The bridge will not reopen on Friday\.\n  … stands for: not\n\n/)
   assert.match(report('Inspectors will revisit the site.'), /abridged\n.*\n  Compare: Inspectors will revisit the site\n  The sentence goes on: on Monday\.\n\n/)
   assert.match(report('The bridge will not, reopen on Friday.'), /candidate\n.*\n  Compare: .*\n  Same words, other punctuation\n\n/)
+  assert.match(report('Two inspectors revisit the site.'), /candidate\n.*\n  Compare: .*\n  The sentence goes on: on Monday\.\n  −Two/)
 })
 test('missing command in JSON mode is an error', () => {
   assert.ok(run(2).error)

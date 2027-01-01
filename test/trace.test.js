@@ -263,6 +263,31 @@ test('a full stop cannot hide the rest of the sentence', () => {
   assert.equal(find('The bridge will reopen on Friday, unless it rains.', 'The bridge will reopen on Friday').match, 'verbatim')
 })
 
+test('a quotation that ends with the quote is whole, even if the sentence goes on', () => {
+  for (const [text, query] of [['“It opens on Friday,” she said.', 'It opens on Friday.'], ["'It opens on Friday', she said.", 'It opens on Friday.'],
+    ['„Es öffnet am Freitag“, sagte sie.', '„Es öffnet am Freitag.“'], ['« Il ouvre vendredi », a-t-elle dit.', 'Il ouvre vendredi.']])
+    assert.equal(find(text, query).match, 'verbatim', text)
+  const more = (text, query) => find(text, query).marks
+  assert.deepEqual(more('“It opens on Friday,” she said, “unless it rains.”', 'It opens on Friday.'), [{mark: '.', source: 'she said, “unless it rains.”'}])
+  assert.deepEqual(more('He called it “a success,” but it failed.', 'He called it "a success."'), [{mark: '.', source: 'but it failed.'}])
+  assert.deepEqual(more("They met the workers' new boss.", 'They met the workers.'), [{mark: '.', source: 'new boss.'}])
+})
+
+test('quotation marks are the same text in every language', () => {
+  for (const text of ['Arndt sagt: „Das Bad öffnet.“ Alle klatschen.', 'Arndt sagt: »Das Bad öffnet.« Alle klatschen.', 'Arndt sagt: « Das Bad öffnet. » Alle klatschen.'])
+    for (const query of ['Arndt sagt: "Das Bad öffnet." Alle klatschen', text, text.replace(/[„“«»] ?| ?»/gu, '’'), '„Das Bad öffnet.“', '« Das Bad öffnet. »'])
+      assert.equal(find(text, query).match, 'verbatim', text + ' ' + query)
+  assert.equal(find('Le pont va-t-il rouvrir ?', 'Le pont va-t-il rouvrir.').match, 'candidate')
+})
+
+test('a changed sentence shows what the quote left out at either end', () => {
+  const text = 'She explained: “If the filters pass, we can reopen the pool on 2 May, and prices stay the same until fall.” Then she left.'
+  const found = find(text, 'We reopen the pool on 2 May, and prices stay the same.')
+  assert.deepEqual([found.match, found.marks], ['candidate', [{mark: 'W', source: '“If the filters pass,'}, {mark: '.', source: 'until fall.”'}]])
+  assert.deepEqual(find(text, 'reopen the old pool on 2 May').marks, [])
+  assert.deepEqual(find(text, 'If the filters fail, we can reopen the pool on 2 May').marks, [])
+})
+
 test('dots and brackets show what the source says there', () => {
   const text = 'The bridge will not reopen on Friday. It needs new cables. Buses use the northern crossing.'
   const marks = (query, source = text) => {

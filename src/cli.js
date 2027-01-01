@@ -33,7 +33,8 @@ function render(report) {
     if (doc.exactCount > 1) out.push('  First of ' + doc.exactCount + ' occurrences')
     if (doc.match === 'candidate' || doc.match === 'abridged') out.push('  Compare: ' + doc.passage)
     for (const {mark, source} of doc.marks ?? [])
-      out.push('  ' + (mark === '.' ? 'The sentence goes on: ' : mark + ' stands for: ') + (source || 'nothing'))
+      out.push('  ' + (mark === '.' ? 'The sentence goes on' + (source ? ': ' + source : ' in the next paragraph')
+        : (/^\p{Lu}$/u.test(mark) ? 'The sentence begins: ' : mark + ' stands for: ') + (source || 'nothing')))
     if (doc.edits?.length) out.push('  ' + doc.edits.map(e =>
       (e.in === 'source' ? '+' : '−') + e.word + (e.flag ? ' [' + e.flag + ']' : '')).join(' '))
     else if (doc.match === 'candidate') out.push('  Same words, other punctuation')

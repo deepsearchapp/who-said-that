@@ -1,5 +1,5 @@
 import { align, literal, lower, parse, straight, words } from './match.js'
-import { clean, read, tidy } from './text.js'
+import { clean, read, sentence, tidy } from './text.js'
 
 const sensitive = /^(?:not|never|no|without|cannot|must|can|may|will|only|unless|except|at|least|most|up|to|before|after|over|under|should|could|would|more|less|than|all|some|none|if|or|and|per|.*n['’]t)$/iu
 const dots = String.raw`(?:…|\.(?: ?\.){2,3})`
@@ -61,9 +61,25 @@ function references(paragraph, id, byUrl, labelled) {
 
 // The marks around a quote and a comma at its end belong to the text that quotes it.
 // A full stop at the end is part of the quote. It says that the sentence ends there.
-const edges = new RegExp(String.raw`^['"‘’“”\s]*(?:${dots}\s*)?(.*?)['"‘’“”\s]*(?:${dots}|(\.))?[,'"‘’“”\s]*$`, 'su')
+const quotes = `'"‘’‚“”„«»‹›`
+const edges = new RegExp(String.raw`^[${quotes}\s]*(?:${dots}\s*)?(.*?)[${quotes}\s]*(?:${dots}|(\.))?[,${quotes}\s]*$`, 'su')
 const short = s => s.length > 300 ? s.slice(0, 150).trimEnd() + ' … ' + s.slice(-150).trimStart() : s
 const unbroken = s => s.replaceAll('\n', '')
+
+const question = (view, to) => /^[\s'")\]]*\?/u.test(straight(view.after(to).slice(0, 20)))
+const closing = new RegExp(`^(?:[,${quotes}]| [»›])+(?!\\S)`, 'u')
+
+// Does the sentence end with this passage? A quotation that ends there is whole, as in “It opens on Friday,” she said.
+function ends(view, from, to) {
+  const rest = view.after(to).slice(0, 400)
+  if (!rest || /^[\s'")\]]*[.!?…]/u.test(straight(rest.slice(0, 20)))) return true
+  const close = straight(closing.exec(rest)?.[0] ?? '')
+  const double = close.includes('"')
+  if (double ? straight(view.text.slice(from, to)).split('"').length % 2 === 0 : !/,'|',/.test(close)) return false
+  // Another quotation in the sentence can continue this one, as in “It opens on Friday,” she said, “unless it rains.”
+  const [more = ''] = straight(rest.slice(close.length)).match(sentence) ?? []
+  return !(double ? /(?<!\S)"/u : /(?<!\S)'/u).test(more)
+}
 
 function exact(doc, quote, stop) {
   let cut
@@ -75,9 +91,8 @@ function exact(doc, quote, stop) {
       // A price of 20 is not a verbatim match for 20.99.
       if (/\p{N}$/u.test(quote) && /^[.,]\p{N}/u.test(text.slice(to, to + 2))) continue
       if (/^\p{N}/u.test(quote) && /\p{N}[.,]$/u.test(text.slice(Math.max(0, index - 2), index))) continue
-      const rest = stop ? straight(view.after(to).slice(0, 20)) : ''
-      if (/^['")\]]*\?/u.test(rest)) continue
-      if (rest && !/^[\s'")\]]*[.!…]/u.test(rest)) {
+      if (stop && question(view, to)) continue
+      if (stop && !ends(view, index, to)) {
         cut ??= {match: 'abridged', view, from: index, to, marks: [{mark: '.', source: short(view.sentence(to))}]}
         continue
       }
@@ -145,7 +160,7 @@ function compare(view, quote, source, whole) {
     marks.push({mark, source: short(unbroken(text)), at})
   }
   // Marks that close a quotation, a bracket or the sentence belong to the last word.
-  passage += view.text.slice(shown, to) + /^['"’”)\]]*[.!?]?['"’”)\]]*/u.exec(view.text.slice(to, to + 9))[0]
+  passage += view.text.slice(shown, to) + /^['"‘’“”«»)\]]*[.!?]?['"‘’“”«»)\]]*/u.exec(view.text.slice(to, to + 9))[0]
   marks.sort((a, b) => a.at - b.at)
   return {match: 'candidate', view, from, to, passage: unbroken(passage), edits, marks: marks.map(({mark, source}) => ({mark, source}))}
 }
@@ -158,10 +173,13 @@ function closest(doc, quote, stop) {
   if (!source.length) return
   const found = compare(view, parsed, source)
   if (!found) return
-  const rest = view.after(found.to)
-  if (found.edits.length || !found.marks.length || stop && /^['"’”)\]]*\?/u.test(rest)) return found
-  if (stop && rest && !/^[\s'"’”)\]]*[.!…]/u.test(rest)) found.marks.push({mark: '.', source: short(view.sentence(found.to))})
-  return {...found, match: 'abridged'}
+  const same = !found.edits.length && found.marks.length && !(stop && question(view, found.to))
+  // A capital letter and a full stop say that the quote is a whole sentence. Show what it left out at either end.
+  const before = view.sentence(found.from, true), first = parsed.tokens[0].word
+  if (/^\p{Lu}/u.test(quote) && before && !view.text.startsWith(first, found.from) && !/(?:[.!?:]['")\]]*|['"]\s?)$/u.test(straight(before)))
+    found.marks.unshift({mark: quote[0], source: short(unbroken(before))})
+  if (stop && !ends(view, found.from, found.to)) found.marks.push({mark: '.', source: short(view.sentence(found.to))})
+  return same ? {...found, match: 'abridged'} : found
 }
 
 // The sentence that shares the most words with a claim.

@@ -1,6 +1,6 @@
-// Published text curls quotes and sets dashes that people type straight.
+// Published text curls quotes and sets dashes that people type straight. Each language has its own quotation marks.
 // One character replaces one character, so positions stay valid.
-export const marks = s => s.replace(/[‘’]/gu, "'").replace(/[“”]/gu, '"').replace(/[‐‑]/gu, '-')
+export const marks = s => s.replace(/[‘’‚‹›]/gu, "'").replace(/[“”„«»]/gu, '"').replace(/[‐‑]/gu, '-')
 export const straight = s => marks(s).replace(/[–—―−]/gu, '-')
 const letter = String.raw`[\p{L}\p{M}\p{N}]`
 const wordPattern = new RegExp([
@@ -14,14 +14,14 @@ export const lower = s => marks(s).toLowerCase()
 
 const dots = '(?:…|\\.(?: ?\\.){2,3})'
 
-// Words, case and punctuation must be the same. Line breaks, straight or curly marks,
-// the kind of dash and single or double quotation marks belong to the publisher.
+// Words, case and punctuation must be the same. Line breaks, the kind of dash, the form of
+// quotation marks and the spaces that French puts inside them belong to the publisher.
 export function literal(quote) {
-  const parts = straight(quote).match(/ ?--+ ?| - |…|\.(?: ?\.){2,3}|(?<!\p{N})['"](?: ?['"])*|\[\p{L}|[\p{L}\p{M}\p{N}]+|./gsu)
+  const parts = straight(quote.replace(/(?<=«) | (?=»)/gu, '')).match(/ ?--+ ?| - |…|\.(?: ?\.){2,3}|(?<!\p{N})['"](?: ?['"])*|\[\p{L}|[\p{L}\p{M}\p{N}]+|./gsu)
   const pattern = parts.map(part => {
     if (/^ ?--| - /u.test(part)) return ' ?-+[ \\n]?'
     if (/^(?:…|\.\.|\. \.)/u.test(part)) return dots
-    if (/^['"]/u.test(part)) return `['"](?: ?['"]){0,${Math.max(2, part.replaceAll(' ', '').length - 1)}}`
+    if (/^['"]/u.test(part)) return ` ?['"](?: ?['"]){0,${Math.max(2, part.replaceAll(' ', '').length - 1)}} ?`
     if (/^\[\p{L}/u.test(part)) return `\\[?[${part[1].toLowerCase()}${part[1].toUpperCase()}]`
     if (/^[[\]]/u.test(part)) return `\\${part}?`
     if (part === '-') return '-\\n?'
