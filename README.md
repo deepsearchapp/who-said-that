@@ -14,6 +14,8 @@ cd who-said-that
 node src/cli.js demo
 ```
 
+To give it to your agent as a skill, run `npx skills add deepsearchapp/who-said-that` in your project.
+
 A fictional post says the bridge will reopen on Friday. The [article](examples/article.md) says the same thing. Here's what the CLI finds in the [meeting record](examples/minutes.txt#L4).
 
 ```text
@@ -37,7 +39,7 @@ node src/cli.js trace 'The bridge will reopen on Friday.' \
 ```
 
 1. Save the text of each source as a separate UTF-8 Markdown or plain text file. Preserve the paragraphs, citations and surrounding context. Pass every file explicitly. Names like `minutes.txt` give you the case-sensitive ID `minutes`. Use unique stems of 1–64 ASCII letters, digits, hyphens or underscores starting with a letter or digit.
-2. Keep citations in the paragraph they support. The CLI recognizes `[record](minutes.txt)`, `[@minutes]` and references such as `RFC 2119`. It uses file stems, without resolving paths. For web captures, put `Source: https://example.org/minutes` on the first line of the target file. A Markdown link like `[record](https://example.org/minutes#vote)` in another file then points to it. Use public HTTPS URLs without credentials or query strings. Links never trigger downloads.
+2. Keep citations in the paragraph they support. The CLI recognizes `[record](minutes.txt)`, `[@minutes]` and references such as `RFC 2119`. A label such as `[1]`, `[^1]` or `[TCP:1]` counts if a list in the same file has a link, a file name or an RFC for it, for example `[1] https://example.org/minutes` or `1. [Minutes](minutes.txt)`. If a quote stands alone below a paragraph that ends with a colon, the citations of that paragraph count too. The CLI uses file stems, without resolving paths. For web captures, put `Source: https://example.org/minutes` on the first line of the target file. A Markdown link like `[record](https://example.org/minutes#vote)` in another file then points to it. Use public HTTPS URLs without credentials or query strings. Links never trigger downloads.
 3. Choose `--from` for the document you started with. Choose `--primary` after confirming which document is the original record for your question. Omit either to compare documents without that assumption.
 4. Read the path, surrounding text and edits. Check any missing references, collect additional documents yourself and rerun. A source label is supplied by the user. It carries no independent verification.
 
@@ -67,7 +69,7 @@ node src/cli.js trace 'in this document are to be interpreted as described in RF
 
 ## Automation
 
-Add `--json` to `demo` or `trace`. The version 1 report includes the query, mode, source IDs, `missing` references across all documents and `sources` in input order. Each source has a SHA-256 digest of the original bytes, optional URL, match, references and shortest path from the start (null if absent or unreachable). Located passages include 1-based inclusive line numbers, whitespace-normalized context, exact occurrence count, word `edits` and `marks`, which hold the source's words for every … or [bracket] in the quote. Treat the JSON as untrusted data.
+Add `--json` to `demo` or `trace`. The version 1 report includes the query, mode, source IDs, `missing` references across all documents and `sources` in input order. Each source has a SHA-256 digest of the original bytes, optional URL, match, references and shortest path from the start (null if absent or unreachable). Located passages include 1-based inclusive line numbers, the heading of the `section` for RFCs and Markdown files, whitespace-normalized context, exact occurrence count, word `edits` and `marks`, which hold the source's words for every … or [bracket] in the quote. Treat the JSON as untrusted data.
 
 | primaryResult | Meaning |
 | --- | --- |
@@ -84,7 +86,7 @@ Exit **0** means the comparison completed. Add `--require-primary` with `--prima
 
 - The first exact occurrence in each document wins. It can run over lines, paragraphs and pages. Markdown syntax, page headers, footnote numbers and hyphens at line ends aren't part of the text. Straight or curly marks, single or double quotation marks and hyphens or dashes count as the same. So does a letter in brackets, as in “[T]he”. Quotation marks around the query and a comma at its end are ignored.
 - Without an exact occurrence, the passage that needs the fewest changed words wins. At least two terms and half the query terms must match. Edits cover this passage only, so read the context around it. English qualifiers and numeric or symbol changes get extra flags. A candidate without edits differs in punctuation. In claim mode, overlapping sentence windows compete on shared distinct terms (Sørensen–Dice), and 30% of the query terms are enough.
-- Only references in the paragraphs of the chosen passage contribute edges. Repeated passages, unrelated links in the same paragraph, complex URLs, numeric footnotes, page headers that change on every page, translations and paraphrases can mislead or escape the matcher. Check the full source. A path cannot establish who spoke first, who copied whom or whether a claim is true.
+- Only references in the paragraphs of the chosen passage contribute edges. Repeated passages, unrelated links in the same paragraph, complex URLs, labels without a link in the list, page headers that change on every page, translations and paraphrases can mislead or escape the matcher. Check the full source. A path cannot establish who spoke first, who copied whom or whether a claim is true.
 - Use 1–16 files or RFCs up to 2 MiB each and a query of 2–80 words with two distinct terms, up to 500 characters. No PDF parser, browser or general web search. Local mode reads the files you name. Only explicit `rfc:NUMBER` inputs contact the RFC Editor over HTTPS, sending the document number. No query text is uploaded. Reports and shell history can expose sensitive text or paths.
 - `npm test` runs offline. `npm run test:live` reads the four public RFCs above. External documents retain their own rights. The live tests contain short search phrases attributed above and download documents in memory only.
 

@@ -164,11 +164,31 @@ function view(shown, paragraphs, hidden) {
   }
 }
 
-export function read(text, {markdown = false, skip = 0} = {}) {
+// A heading in an RFC follows an empty line. It stands at the start of its line, or its number follows the last one.
+const sectionNumber = /^(\s*)((?:Appendix|APPENDIX) [A-Z]|[A-Z](?:\.\d{1,3})+|[A-Z](?=\.)|\d{1,2}(?:\.\d{1,3})*)(?:[.:]|(?=\s))\s*\S/u
+const contents = /(?:\. ?){3,}\s*\w+\s*$|\s{3,}\w{1,4}\s*$/u
+function headings(lines) {
+  const found = new Map()
+  let last = []
+  for (const [i, line] of lines.entries()) {
+    if (lines[i - 1]?.trim() || contents.test(line)) continue
+    const [, indent, number] = sectionNumber.exec(line) ?? []
+    const parts = number?.split('.') ?? []
+    const at = parts.findIndex((part, k) => part !== last[k])
+    const next = at > 0 && at === parts.length - 1 && +parts[at] === (+last[at] || 0) + 1
+    if (number ? indent && !next : lines[i + 1]?.trim() || !/^[A-Z][\p{L}'’&/ -]{2,44}\s*$/u.test(line)) continue
+    found.set(i, clean(line))
+    last = parts
+  }
+  return found
+}
+
+export function read(text, {markdown = false, rfc = false, skip = 0} = {}) {
   const lines = tidy(text).split(/\r\n?|\n/u)
   const edges = furniture(lines)
+  const titles = rfc ? headings(lines) : new Map()
   const quoted = i => /^\s*>/u.test(lines[i] ?? '')
-  const starts = [], numbers = [], paragraphs = [], hidden = []
+  const starts = [], numbers = [], paragraphs = [], hidden = [], sections = []
   const parts = []
   let size = 0, paragraph, fence, numbered
   for (const [i, line] of lines.entries()) {
@@ -180,6 +200,7 @@ export function read(text, {markdown = false, skip = 0} = {}) {
     size = end + 1
     starts.push(at)
     numbers.push(i + 1)
+    if (titles.has(i)) sections.push({at, title: titles.get(i)})
     if (!paragraph) { paragraphs.push(paragraph = {from: at, code: Boolean(fence)}); numbered = false }
     paragraph.to = end
     if (edges.has(i)) hidden.push([at, end])
@@ -193,6 +214,8 @@ export function read(text, {markdown = false, skip = 0} = {}) {
         fence = fence ? undefined : mark
         paragraph = undefined
       } else if (!fence) {
+        const [, title] = /^#{1,6} (.+?)(?: #+)?$/u.exec(part) ?? []
+        if (title) sections.push({at, title})
         const [prefix, number] = /^(?:> ?|[-*+] |#{1,6} |\[[ x]\] |(\d{1,9})[.)] )+/iu.exec(part) ?? []
         if (prefix && (!number || number === '1' || numbered || at === paragraph.from)) {
           hidden.push([at, at + prefix.length])
@@ -216,7 +239,11 @@ export function read(text, {markdown = false, skip = 0} = {}) {
       const touched = paragraphs.filter(p => p.from < to && p.to > from)
       const start = touched[0].from, end = touched.at(-1).to
       const left = Math.max(start, from - 140), right = Math.min(end, to + 140)
-      return {lines: [line(from), line(to - 1)], paragraphs: touched.map(p => shown.slice(p.from, p.to)),
+      // A paragraph that ends with a colon introduces the next one, so its citations belong to both.
+      const intro = paragraphs[paragraphs.indexOf(touched[0]) - 1]
+      const cited = intro && shown[intro.to - 1] === ':' ? [intro, ...touched] : touched
+      return {lines: [line(from), line(to - 1)], section: sections.findLast(s => s.at <= from)?.title ?? null,
+        paragraphs: cited.map(p => shown.slice(p.from, p.to)),
         context: (left > start ? '…' : '') + shown.slice(left, right).replaceAll('\n', ' ') + (right < end ? '…' : '')}
     }
   }

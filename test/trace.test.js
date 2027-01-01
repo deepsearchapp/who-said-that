@@ -56,6 +56,29 @@ test('file links count with a directory or a title', () => {
   assert.deepEqual(lost.missing, ['lost'])
 })
 
+test('a label such as [1] leads to what a list in the same file says it stands for', () => {
+  const record = 'Source: https://example.org/test\nWater is safe.'
+  for (const news of [
+    'Water is safe [1].\n\n[1] City report, https://example.org/test.',
+    'Water is safe [1].\r\n\r\nSources\r\n\r\n1. Talk, 2 May\r\n\r\n1. [Report](https://example.org/test), 2 May',
+    'Water is safe [2, 1][3].\n\n1) record.txt\n2) Interview\n3) Notes, lost in 2020',
+    'Water is safe.[^1]\n\n[^1]: The [report](record.txt) of the city',
+    'Water is safe [as tested][r].\n\n[r]: <https://example.org/\n    test> "Report"',
+    'The city says [1]:\n\n> Water is safe.\n\n[1] [@record]'
+  ]) {
+    const r = check({news, record})
+    assert.deepEqual([r.primaryResult, r.missing], ['verbatim', []], news)
+  }
+  const apart = check({news:'Water is safe.\n\nTaps reopen [1].\n\n[1] record.txt', record})
+  assert.deepEqual([apart.primaryResult, apart.sources[0].references], ['unlinked', []])
+})
+
+test('RFC numbers count in every spelling, and the title of a source is not its number', () => {
+  for (const news of ['Water is safe (RFC 7).', 'Water is safe (RFC-7).', 'Water is safe [RFC0007].', 'Water is safe, see RFC #7.',
+    'Water is safe [W:1].\n\n   [W:1]  A. Lee, "Comments on RFC 6", RFC-7,\n          May 1970.'])
+    assert.deepEqual(check({news, rfc7:'Water is safe.'}, {primary: 'rfc7'}).sources[0].references, ['rfc7'], news)
+})
+
 test('a web address is not a link to a local file', () => {
   for (const link of ['http://example.org/record.txt', '//example.org/record.txt', 'https://example.org/record.txt', 'page?file=a/record.txt'])
     assert.equal(check({news:'Water is safe [report](' + link + ')', record:'Water is safe.'}).primaryResult, 'unlinked', link)
@@ -160,6 +183,55 @@ test('a quote can run over paragraphs and keeps their citations', () => {
   assert.equal(r.primaryResult, 'verbatim')
   assert.deepEqual(r.sources[0].references, ['wire', 'record'])
   assert.deepEqual(r.sources[2].lines, [1, 3])
+})
+
+test('a passage in an RFC or a Markdown file names its section', () => {
+  const rfc = `RFC 7          Water
+
+Abstract
+
+   Tap water.
+
+Table of Contents
+
+   1.  Rules ................................................. 2
+     1.1.  Taps
+
+1.  Rules
+
+   Use taps.
+
+   1.1  Taps
+
+      Open the tap.
+
+Lee                                                            [Page 1]
+\f
+RFC 7                            Water                          May 1970
+
+      1. Turn it.
+
+      1.1.1  Cold
+         taps
+
+         Water is safe.
+
+Appendix A. Notes
+
+   Water is wet.
+
+Acknowledgments
+
+   Thanks to Ann.
+`
+  const section = query => check({rfc7: rfc}, {query, from: undefined, primary: 'rfc7'}).sources[0].section
+  assert.deepEqual(['Tap water', 'Use taps', 'Open the tap', 'Turn it', 'Water is safe', 'Water is wet', 'Thanks to Ann'].map(section),
+    ['Abstract', '1. Rules', '1.1 Taps', '1.1 Taps', '1.1.1 Cold', 'Appendix A. Notes', 'Acknowledgments'])
+  assert.equal(find(rfc, 'Water is safe').section, null)
+  const text = 'Water is wet.\n\n# Report #\n\n```\n# Water is code\n```\n\n## The **taps**\n\nWater is safe.'
+  assert.equal(find(text, 'Water is safe', markdown).section, 'The **taps**')
+  assert.equal(find(text, 'Water is code', markdown).section, 'Report')
+  assert.equal(find(text, 'Water is wet', markdown).section, null)
 })
 
 test('a changed word does not hide a long quote', () => {

@@ -14,24 +14,48 @@ function sourceUrl(text) {
   return url.href
 }
 
-function references(paragraph, id, byUrl) {
-  const refs = new Set()
-  // Only the file stem matters. Directories and link titles are skipped, never resolved.
-  const pattern = /\[@([\w-]+)\]|\]\((?!\/\/)(?:[^\s():?#]*\/)?([\w-]+)\.(?:md|txt)(?:#[^\s)]*)?(?:\s+(?:"[^"]*"|'[^']*'))?\)|\bRFC\s*([1-9]\d{0,4})\b/gi
-  for (const [, key, file, rfc] of paragraph.matchAll(pattern)) {
-    const ref = key ?? file ?? 'rfc' + rfc
-    if (ref !== id) refs.add(ref)
-  }
-  for (const [, link] of paragraph.matchAll(/\]\((https:\/\/[^\s)]+)(?:\s+(?:"[^"]*"|'[^']*'))?\)/gi)) {
+// Only the file stem matters. Directories and link titles are skipped, never resolved. RFCs write RFC 791, RFC-791 or RFC0791.
+const named = /\[@([\w-]+)\]|\]\((?!\/\/)(?:[^\s():?#]*\/)?([\w-]+)\.(?:md|txt)(?:#[^\s)]*)?(?:\s+(?:"[^"]*"|'[^']*'))?\)|\bRFC(?:\s*#\s*|-|\s*)0*([1-9]\d{0,4})\b/gi
+const namesIn = text => Array.from(text.matchAll(named), ([, key, file, rfc]) => key ?? file ?? 'rfc' + rfc)
+
+function linksIn(links, byUrl) {
+  const found = []
+  for (const link of links) {
     try {
       const url = new URL(link)
       if (url.username || url.password || url.search) continue
       url.hash = ''
-      const target = byUrl.get(url.href)
-      if (target && target !== id) refs.add(target)
-      else if (!target) refs.add(url.href)
+      found.push(byUrl.get(url.href) ?? url.href)
     } catch { /* skip malformed Markdown */ }
   }
+  return found
+}
+
+// A text can cite with a label such as [1] or [TCP:1] and say in a list what the label stands for.
+const entry = /^[ \t]*(?:\[(\^?[^\]\n]{1,40})\]:?|(\d{1,3})[.)])[ \t]+(\S.*(?:\n(?![ \t]*(?:\n|\[|\d{1,3}[.)][ \t])).+)*)/gm
+function labels(text, byUrl, docs) {
+  const brackets = new Map(), numbers = new Map()
+  for (const [, label, number, source] of text.replace(/\r\n?/g, '\n').matchAll(entry)) {
+    // The title of a source can name another one, as in "Updates to RFC 1", RFC 2.
+    const own = namesIn(source.replace(/["“][^"”]*["”]/g, ' '))
+    for (const [, file] of source.matchAll(/([\w-]+)\.(?:md|txt)\b/gi)) if (docs.has(file)) own.push(file)
+    // A long address in <brackets> can run over the end of a line.
+    const links = source.replace(/<https:[^<>]+>/gi, link => link.replace(/\s+/g, '')).match(/https:\/\/[^\s<>()"'\]]+/gi) ?? []
+    own.push(...linksIn(links.map(link => link.replace(/[.,;:!?]+$/, '')), byUrl))
+    const ref = own.find(key => docs.has(key)) ?? own[0] ?? namesIn(source)[0]
+    if (ref) (label ? brackets : numbers).set(label?.toLowerCase() ?? number, ref)
+  }
+  return new Map([...numbers, ...brackets])
+}
+
+function references(paragraph, id, byUrl, labelled) {
+  const refs = new Set(namesIn(paragraph))
+  for (const [, label] of paragraph.matchAll(/\[(\^?[^[\]]{1,40})\](?!\()/g))
+    for (const key of [label, ...label.split(/\s*[,;]\s*/)])
+      if (labelled.has(key.toLowerCase())) refs.add(labelled.get(key.toLowerCase()))
+  const links = Array.from(paragraph.matchAll(/\]\((https:\/\/[^\s)]+)(?:\s+(?:"[^"]*"|'[^']*'))?\)/gi), m => m[1])
+  for (const ref of linksIn(links, byUrl)) refs.add(ref)
+  refs.delete(id)
   return [...refs]
 }
 
@@ -163,14 +187,15 @@ function related(doc, quote) {
   return best && compare(view, parsed, best.part, true)
 }
 
-function locate({text, id, markdown}, {quote, stop}, claim, byUrl) {
-  const doc = read(text, {markdown, skip: sourceUrl(text) ? 1 : 0})
+function locate({text, id, markdown}, {quote, stop}, claim, byUrl, docs) {
+  const doc = read(text, {markdown, rfc: /^rfc\d+$/i.test(id), skip: sourceUrl(text) ? 1 : 0})
   const found = exact(doc, quote, stop) ?? (claim ? related(doc, quote) : closest(doc, quote, stop))
   if (!found) return {match: 'none', references: []}
   const {match, view, from, to, exactCount = 0, edits = [], marks = []} = found
-  const {lines, context, paragraphs} = doc.place(view.toFile(from), view.toFile(to - 1) + 1)
-  return {match, exactCount, lines, passage: found.passage ?? unbroken(view.text.slice(from, to)), context, edits, marks,
-    references: [...new Set(paragraphs.flatMap(p => references(p, id, byUrl)))]}
+  const {lines, section, context, paragraphs} = doc.place(view.toFile(from), view.toFile(to - 1) + 1)
+  const labelled = labels(text, byUrl, docs)
+  return {match, exactCount, lines, section, passage: found.passage ?? unbroken(view.text.slice(from, to)), context, edits, marks,
+    references: [...new Set(paragraphs.flatMap(p => references(p, id, byUrl, labelled)))]}
 }
 
 const size = 'Use 2–80 words with two distinct terms, up to 500 characters'
@@ -188,11 +213,11 @@ export function trace(documents, {query, claim = false, from, primary}) {
     if (url) byUrl.set(url, doc.id)
     return {...doc, url}
   })
-  for (const doc of indexed) {
-    const {id, url, sha256} = doc
+  for (const {id, url, sha256} of indexed) {
     if (docs.has(id)) throw Error('Duplicate source ID ' + id)
-    docs.set(id, {id, url, sha256, ...locate(doc, {quote, stop}, claim, byUrl)})
+    docs.set(id, {id, url, sha256})
   }
+  for (const doc of indexed) Object.assign(docs.get(doc.id), locate(doc, {quote, stop}, claim, byUrl, docs))
   for (const key of [from, primary])
     if (key !== undefined && !docs.has(key)) throw Error('Unknown source ID ' + key)
   const missing = new Set()
