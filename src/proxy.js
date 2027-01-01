@@ -11,8 +11,10 @@ if (isUsable && !env.NODE_USE_ENV_PROXY) {
   if (setGlobalProxyFromEnv) setGlobalProxyFromEnv()
   else if (process.allowedNodeEnvironmentFlags.has('--use-env-proxy')) {
     // Node.js 22 decides this only when it starts.
-    const {spawnSync} = await import('node:child_process')
     const args = [...process.execArgv, '--disable-warning=UNDICI-EHPA', ...process.argv.slice(1)]
+    // The new process takes the place of this one, so whoever stops this one stops it. On Windows that isn't possible.
+    if (process.platform !== 'win32') process.execve(process.execPath, [process.execPath, ...args])
+    const {spawnSync} = await import('node:child_process')
     process.exit(spawnSync(process.execPath, args, {stdio: 'inherit'}).status ?? 1)
   } else console.error(`Node.js ${process.version} can't use ${names[0]}. If requests fail, update Node.js.`)
 }
