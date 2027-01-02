@@ -32,6 +32,15 @@ test('strict mode checks only the designated document', () => {
 test('a disconnected exact quote fails the gate', () => {
   assert.equal(run(1, 'trace',args[1],args[2],args[3],'--from','article','--primary','post','--require-primary').primaryResult, 'unlinked')
 })
+test('the last line of the text report says whether an unlinked source has the quote', () => {
+  const primary = (...given) => {
+    const {stdout} = spawnSync(process.execPath, ['src/cli.js', 'trace', ...given], {encoding:'utf8'})
+    return /^Primary .*$/m.exec(stdout)[0]
+  }
+  assert.equal(primary(args[1], args[2], args[3], '--from', 'article', '--primary', 'post'), 'Primary (post): verbatim, but no path from article')
+  assert.equal(primary('another quote', args[2], args[3], '--from', 'article', '--primary', 'post'), 'Primary (post): none, and no path from article')
+  assert.equal(primary(...args.slice(1, 5), '--from', 'post', '--primary', 'minutes'), 'Primary (minutes): candidate')
+})
 test('invalid controls and unknown IDs fail with machine-readable errors', () => {
   for (const tail of [[], ['--primary','lost'], ['--primary','article','--claim'], ['--typo']])
     assert.ok(run(2,...args,...tail).error)

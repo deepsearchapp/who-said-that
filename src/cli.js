@@ -41,7 +41,11 @@ function render(report) {
     out.push('')
   }
   if (report.missing.length) out.push('Unavailable references: ' + report.missing.join(', '))
-  if (report.primary) out.push('Primary (' + report.primary + '): ' + report.primaryResult)
+  if (report.primary) {
+    const {match} = report.sources.find(doc => doc.id === report.primary)
+    out.push('Primary (' + report.primary + '): ' + (report.primaryResult !== 'unlinked' ? match
+      : match + (match === 'none' ? ', and' : ', but') + ' no path from ' + report.from))
+  }
   out.push(report.caution)
   return out.join('\n')
 }
