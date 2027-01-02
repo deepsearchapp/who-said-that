@@ -9,7 +9,7 @@ Two articles can agree because one copied the other. Give **Who Said That?** a q
 ## Try it offline
 
 ```sh
-git clone --depth 1 --branch v1.3.0 https://github.com/deepsearchapp/who-said-that.git
+git clone --depth 1 --branch v1.4.0 https://github.com/deepsearchapp/who-said-that.git
 cd who-said-that
 node src/cli.js demo
 ```
@@ -91,4 +91,4 @@ Exit **0** means the comparison completed. Add `--require-primary` with `--prima
 - Use 1–16 files or RFCs up to 2 MiB each and a query of 2–80 words with two distinct terms, up to 500 characters. In a language without spaces between words, it can have 160 words. No PDF parser, browser or general web search. Local mode reads the files you name. Only explicit `rfc:NUMBER` inputs contact the RFC Editor over HTTPS, sending the document number. No query text is uploaded. Reports and shell history can expose sensitive text or paths.
 - `npm test` runs offline. `npm run test:live` reads the four public RFCs above. External documents retain their own rights. The live tests contain short search phrases attributed above and download documents in memory only.
 
-The [GitHub release](https://github.com/deepsearchapp/who-said-that/releases/tag/v1.3.0) also includes a CLI tarball. From a local project, install the downloaded file with `npm install --offline --ignore-scripts ./deepsearchapp-who-said-that-1.3.0.tgz` and run `./node_modules/.bin/who-said-that demo`.
+The [GitHub release](https://github.com/deepsearchapp/who-said-that/releases/tag/v1.4.0) also includes a CLI tarball. From a local project, install the downloaded file with `npm install --offline --ignore-scripts ./deepsearchapp-who-said-that-1.4.0.tgz` and run `./node_modules/.bin/who-said-that demo`.
