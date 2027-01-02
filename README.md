@@ -77,7 +77,7 @@ Add `--json` to `demo` or `trace`. The version 1 report includes the query, mode
 | abridged | The record has the same words, except where the quote has … or [brackets], or ends with a full stop before the sentence does. `marks` shows what the record says there. It can change the meaning. |
 | candidate | Related wording only. Inspect the edits, the `marks` and the context. |
 | none | No qualifying passage in the selected record. |
-| unlinked | No path from the specified start. Check the source's own match separately. |
+| unlinked | No path from the specified start. Check the source's own match separately. The text report names it. |
 | unspecified | No primary record designated. |
 
 Exit **0** means the comparison completed. Add `--require-primary` with `--primary` in quote mode to exit **1** unless the result is `verbatim`. With `--from`, the path must exist too. A path can include intermediate candidates. Errors exit **2** with a diagnostic or a JSON error object. The gate checks text only. A denial can contain an exact quote.
