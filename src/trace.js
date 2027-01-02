@@ -1,8 +1,8 @@
-import { align, literal, lower, parse, straight, words } from './match.js'
+import { align, dots, eastern, joined, literal, lower, marks as plain, numeral, parse, straight, unspaced, words } from './match.js'
 import { clean, read, sentence, tidy } from './text.js'
 
+const quantity = new RegExp(String.raw`[\p{N}%$£€¥+−\-]|^[数數几幾]?${numeral}+$`, 'u')
 const sensitive = /^(?:not|never|no|without|cannot|must|can|may|will|only|unless|except|at|least|most|up|to|before|after|over|under|should|could|would|more|less|than|all|some|none|if|or|and|per|.*n['’]t)$/iu
-const dots = String.raw`(?:…|\.(?: ?\.){2,3})`
 
 // A capture can identify itself on its first line. URLs are labels only.
 function sourceUrl(text) {
@@ -61,17 +61,19 @@ function references(paragraph, id, byUrl, labelled) {
 
 // The marks around a quote and a comma at its end belong to the text that quotes it.
 // A full stop at the end is part of the quote. It says that the sentence ends there.
-const quotes = `'"‘’‚“”„«»‹›`
-const edges = new RegExp(String.raw`^[${quotes}\s]*(?:${dots}\s*)?(.*?)[${quotes}\s]*(?:${dots}|(\.))?[,${quotes}\s]*$`, 'su')
+const quotes = `'"‘’‚“”„«»‹›「」『』｢｣＂＇`
+const edges = new RegExp(String.raw`^[${quotes}\s]*(?:${dots}\s*)?(.*?)[${quotes}\s]*(?:${dots}|([.．。｡។။]))?[,，、､${quotes}\s]*$`, 'su')
 const short = s => s.length > 300 ? s.slice(0, 150).trimEnd() + ' … ' + s.slice(-150).trimStart() : s
 const unbroken = s => s.replaceAll('\n', '')
 
 // A footnote such as [1] can stand before the full stop, as French, Russian or Japanese texts put it.
-const note = String.raw`\[(?:[@^][\w:.-]+|(?:note |N )?\p{Nd}{1,3}(?:[,-] ?\p{Nd}{1,3})*)\]`
+const note = String.raw`\[(?:[@^][\w:.-]+|(?:note |N |注釈? ?|註 ?)?\p{Nd}{1,3}(?:[,-] ?\p{Nd}{1,3})*)\]`
 const upTo = marks => new RegExp(String.raw`^(?:[\s'")\]]|${note},?)*` + marks, 'u')
 const [stops, asks] = [upTo('[.!?…]'), upTo('[?]')]
 const question = (view, to) => asks.test(straight(view.after(to).slice(0, 40)))
-const closing = new RegExp(`^(?:[,${quotes}]| [»›])+(?!\\S)`, 'u')
+// East Asian text has no space after a closing mark.
+const closing = new RegExp(`^(?:(?:[,${quotes}]| [»›])+(?!\\S)|[，、]?[」』｣”’]+[，、]?(?=${eastern}))`, 'v')
+const opening = new RegExp(`[「『｢]|(?<=${eastern})“`, 'v')
 
 // Does the sentence end with this passage? A quotation that ends there is whole, as in “It opens on Friday,” she said.
 function ends(view, from, to) {
@@ -81,8 +83,20 @@ function ends(view, from, to) {
   const double = close.includes('"')
   if (double ? straight(view.text.slice(from, to)).split('"').length % 2 === 0 : !/,'|',/.test(close)) return false
   // Another quotation in the sentence can continue this one, as in “It opens on Friday,” she said, “unless it rains.”
-  const [more = ''] = straight(rest.slice(close.length)).match(sentence) ?? []
-  return !(double ? /(?<!\S)"/u : /(?<!\S)'/u).test(more)
+  const [more = ''] = rest.slice(close.length).match(sentence) ?? []
+  return !opening.test(more) && !(double ? /(?<!\S)"/u : /(?<!\S)'/u).test(straight(more))
+}
+
+// 京都 stands in 東京都 and is another word, and 五人 in 二十五人 is another number. Without spaces, only
+// the dictionary knows where a word begins.
+const inside = new RegExp([[joined, joined], ['\\p{Nd} ?', numeral], [numeral, '\\p{Nd}']]
+  .map(([before, after]) => `(?<=${before}\\n?)(?=[\\n ]?${after})`).join('|'), 'vy')
+const wordsOf = view => view.words ??= words(view.text)
+function splits(view, x) {
+  inside.lastIndex = x
+  if (!inside.test(view.text)) return false
+  view.edges ??= new Set(wordsOf(view).flatMap(({from, to}) => [from, to]))
+  return !view.edges.has(x)
 }
 
 function exact(doc, quote, stop) {
@@ -90,14 +104,15 @@ function exact(doc, quote, stop) {
   for (const view of doc.views) {
     const text = straight(view.text)
     let found, exactCount = 0
-    for (const {0: hit, index} of text.matchAll(literal(quote))) {
+    for (const {0: hit, index} of text.matchAll(literal(quote, unspaced.test(text)))) {
       const to = index + hit.length
       // A price of 20 is not a verbatim match for 20.99.
-      if (/\p{N}$/u.test(quote) && /^[.,]\p{N}/u.test(text.slice(to, to + 2))) continue
-      if (/^\p{N}/u.test(quote) && /\p{N}[.,]$/u.test(text.slice(Math.max(0, index - 2), index))) continue
+      if (/\p{N}$/u.test(quote) && /^[.,．，]\p{N}/u.test(view.text.slice(to, to + 2))) continue
+      if (/^\p{N}/u.test(quote) && /\p{N}[.,．，]$/u.test(view.text.slice(Math.max(0, index - 2), index))) continue
+      if (splits(view, index) || splits(view, to)) continue
       if (stop && question(view, to)) continue
       if (stop && !ends(view, index, to)) {
-        cut ??= {match: 'abridged', view, from: index, to, marks: [{mark: '.', source: short(view.sentence(to))}]}
+        cut ??= {match: 'abridged', view, from: index, to, marks: [{mark: '.', source: short(unbroken(view.sentence(to)))}]}
         continue
       }
       exactCount++
@@ -136,17 +151,31 @@ function compare(view, quote, source, whole) {
   const from = source[used[0]].from, to = source[used.at(-1)].to
   const edits = [], marks = []
   let gone = [], extra = []
-  const flush = () => { edits.push(...gone, ...extra); gone = []; extra = [] }
-  const edit = (side, word) => ({in: side, word: unbroken(word),
-    flag: /[\p{N}%$£€¥+−-]/u.test(word) ? 'quantity-or-symbol' : sensitive.test(word) ? 'qualifier' : null})
+  const flush = () => {
+    // Beside a changed word or a space, the dictionary can split the same characters in another way.
+    const [before, after] = [gone, extra].map(list => list.map(e => plain(e.word)).join(''))
+    if (before !== after || !unspaced.test(before)) edits.push(...gone, ...extra)
+    gone = []
+    extra = []
+  }
+  // Words without a space between them are one change.
+  const beside = ({word, from}, last) => unspaced.test(word) && last?.to === from && unspaced.test(last.word)
+  const edit = (list, side, word, follows) => {
+    const flag = quantity.test(plain(word)) ? 'quantity-or-symbol' : sensitive.test(word) ? 'qualifier' : null
+    if (!follows || !list.length) list.push({in: side, word: unbroken(word), flag})
+    else {
+      list.at(-1).word += unbroken(word)
+      list.at(-1).flag ??= flag
+    }
+  }
   const stands = notes.map(() => [])
   for (const step of steps) {
     const token = tokens[step.token], word = source[step.word]
     if (step.note >= 0) { if (word) stands[step.note].push(step); continue }
     if (token?.pattern && step.cost === 0) marks.push({mark: token.word, source: unbroken(word.word), at: step.token})
     if (step.cost === 0) { flush(); continue }
-    if (token) gone.push(edit('query', token.word))
-    if (word) extra.push(edit('source', word.word))
+    if (token) edit(gone, 'query', token.word, token.follows)
+    if (word) edit(extra, 'source', word.word, beside(word, source[step.word - 1]))
   }
   flush()
   let passage = '', shown = from
@@ -164,7 +193,7 @@ function compare(view, quote, source, whole) {
     marks.push({mark, source: short(unbroken(text)), at})
   }
   // Marks that close a quotation, a bracket or the sentence belong to the last word.
-  passage += view.text.slice(shown, to) + /^['"‘’“”«»)\]]*[.!?]?['"‘’“”«»)\]]*/u.exec(view.text.slice(to, to + 9))[0]
+  passage += view.text.slice(shown, to) + /^['"‘’“”«»」』｣)）\]]*[.!?。｡！？។။]?['"‘’“”«»」』｣)）\]]*/u.exec(view.text.slice(to, to + 9))[0]
   marks.sort((a, b) => a.at - b.at)
   return {match: 'candidate', view, from, to, passage: unbroken(passage), edits, marks: marks.map(({mark, source}) => ({mark, source}))}
 }
@@ -173,7 +202,7 @@ function compare(view, quote, source, whole) {
 function closest(doc, quote, stop) {
   const [view] = doc.views
   const parsed = parse(quote)
-  const source = words(view.text)
+  const source = wordsOf(view)
   if (!source.length) return
   const found = compare(view, parsed, source)
   if (!found) return
@@ -182,7 +211,7 @@ function closest(doc, quote, stop) {
   const before = view.sentence(found.from, true), first = parsed.tokens[0].word
   if (/^\p{Lu}/u.test(quote) && before && !view.text.startsWith(first, found.from) && !/(?:[.!?:]['")\]]*|['"]\s?)$/u.test(straight(before)))
     found.marks.unshift({mark: quote[0], source: short(unbroken(before))})
-  if (stop && !ends(view, found.from, found.to)) found.marks.push({mark: '.', source: short(view.sentence(found.to))})
+  if (stop && !ends(view, found.from, found.to)) found.marks.push({mark: '.', source: short(unbroken(view.sentence(found.to)))})
   return same ? {...found, match: 'abridged'} : found
 }
 
@@ -220,13 +249,13 @@ function locate({text, id, markdown}, {quote, stop}, claim, byUrl, docs) {
     references: [...new Set(paragraphs.flatMap(p => references(p, id, byUrl, labelled)))]}
 }
 
-const size = 'Use 2–80 words with two distinct terms, up to 500 characters'
+const size = 'Use 2–80 words, or up to 160 in a language without spaces between words, with two distinct terms and up to 500 characters'
 export function trace(documents, {query, claim = false, from, primary}) {
   query = clean(query)
   if (query.length > 500) throw Error(size)
-  const [, quote, stop] = edges.exec(tidy(query).replace(/ ?\[sic\]/giu, ''))
+  const [, quote, stop] = edges.exec(tidy(query).replace(/［/gu, '[').replace(/］/gu, ']').replace(/ ?\[sic\]/giu, ''))
   const terms = words(quote).map(w => lower(w.word))
-  if (terms.length > 80 || new Set(terms).size < 2) throw Error(size)
+  if (terms.length > (unspaced.test(quote) ? 160 : 80) || new Set(terms).size < 2) throw Error(size)
   const docs = new Map()
   const byUrl = new Map()
   const indexed = documents.map(doc => {
