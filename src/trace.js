@@ -66,13 +66,17 @@ const edges = new RegExp(String.raw`^[${quotes}\s]*(?:${dots}\s*)?(.*?)[${quotes
 const short = s => s.length > 300 ? s.slice(0, 150).trimEnd() + ' … ' + s.slice(-150).trimStart() : s
 const unbroken = s => s.replaceAll('\n', '')
 
-const question = (view, to) => /^[\s'")\]]*\?/u.test(straight(view.after(to).slice(0, 20)))
+// A footnote such as [1] can stand before the full stop, as French, Russian or Japanese texts put it.
+const note = String.raw`\[(?:[@^][\w:.-]+|(?:note |N )?\p{Nd}{1,3}(?:[,-] ?\p{Nd}{1,3})*)\]`
+const upTo = marks => new RegExp(String.raw`^(?:[\s'")\]]|${note},?)*` + marks, 'u')
+const [stops, asks] = [upTo('[.!?…]'), upTo('[?]')]
+const question = (view, to) => asks.test(straight(view.after(to).slice(0, 40)))
 const closing = new RegExp(`^(?:[,${quotes}]| [»›])+(?!\\S)`, 'u')
 
 // Does the sentence end with this passage? A quotation that ends there is whole, as in “It opens on Friday,” she said.
 function ends(view, from, to) {
   const rest = view.after(to).slice(0, 400)
-  if (!rest || /^[\s'")\]]*[.!?…]/u.test(straight(rest.slice(0, 20)))) return true
+  if (!rest || stops.test(straight(rest.slice(0, 40)))) return true
   const close = straight(closing.exec(rest)?.[0] ?? '')
   const double = close.includes('"')
   if (double ? straight(view.text.slice(from, to)).split('"').length % 2 === 0 : !/,'|',/.test(close)) return false

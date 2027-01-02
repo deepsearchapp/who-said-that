@@ -74,8 +74,10 @@ function inline(text, labels, hide) {
     else if (found[0] === ']') {
       const start = links.pop()
       if (!start || found === ']' && (index - start.to > 999 || !labels.has(text.slice(start.to, index).toLowerCase()))) continue
-      hide(start.from, text[start.from] === '!' ? end : start.to)
-      hide(index, end)
+      // A footnote such as [[1]](#note-1) goes like an image, and so does a comma between two of them.
+      const note = /^\\?\[(?:[\p{L}~]{1,12}\.? ?)?\p{Nd}{1,3}\\?\]$/u.test(text.slice(start.to, index))
+      hide(start.from, text[start.from] === '!' || note ? end : start.to)
+      hide(index, end + (note && /^,\[\\?\[/u.test(text.slice(end, end + 4))))
     } else if (found === '<') {
       const close = text.indexOf('>', end)
       hide(index, end)
@@ -111,6 +113,25 @@ const footnote = new RegExp([
   /(?<=\p{L}\.)\d{1,3}(?= ["“„«»‘'(]?\p{Lu})/,
   /(?<=\p{L}[.)]?[.,;:!?'"’”“«»])(?:[⁰¹²³⁴-⁹]+|(?:\[\d{1,3}\])+)/
 ].map(r => r.source).join('|'), 'gu')
+// Where [1], [2] and [3] count up, they are footnotes even inside a sentence, and so are [note 1] and ,[a] in the same text.
+// The places in a list, such as x[1] and x[2], stand behind the same word.
+const anyNote = new RegExp(footnote.source + String.raw`|(?<=\S)(?:(?:(?<=\]),)?\[(?:[\p{L}~]{1,12}\.? ?)?\p{Nd}{1,3}\])+|(?<=[.,;:!?…)'"’”»])(?:\[\p{Ll}\])+`, 'gu')
+// The digits of a script stand in a row, so ۳ has three others before it.
+const digit = c => { let n = 0; while (/\p{Nd}/u.test(String.fromCodePoint(c.codePointAt() - n - 1))) n++; return n }
+function countsUp(text) {
+  const numbers = new Set(), before = new Set()
+  let places = 0, steps = 0
+  for (const {0: notes, index} of text.matchAll(/(?<=\S)(?:\[\p{Nd}{1,3}\])+/gu)) {
+    places++
+    before.add(/[\p{L}\p{M}\p{N}_]*.?$/u.exec(text.slice(Math.max(0, index - 30), index))[0])
+    for (const found of notes.match(/\p{Nd}+/gu)) {
+      const number = +found.replace(/\p{Nd}/gu, digit)
+      if (!numbers.has(number) && numbers.has(number - 1)) steps++
+      numbers.add(number)
+    }
+  }
+  return steps > 1 && steps >= numbers.size / 2 && before.size >= places / 2 && !numbers.has(0)
+}
 export const sentence = /\S.*?(?:(?<=[.!?:]['"‘’“”«»)\]]{0,4})(?=\s)|$)/gsu
 
 // The last place in a rising list that is not above x.
@@ -191,6 +212,7 @@ export function read(text, {markdown = false, rfc = false, skip = 0} = {}) {
   const lines = tidy(text).split(/\r\n?|\n/u)
   const edges = furniture(lines)
   const titles = rfc ? headings(lines) : new Map()
+  const notes = !rfc && countsUp(text) ? anyNote : footnote
   const quoted = i => /^\s*>/u.test(lines[i] ?? '')
   const starts = [], numbers = [], paragraphs = [], hidden = [], sections = []
   const parts = []
@@ -208,7 +230,7 @@ export function read(text, {markdown = false, rfc = false, skip = 0} = {}) {
     if (!paragraph) { paragraphs.push(paragraph = {from: at, code: Boolean(fence)}); numbered = false }
     paragraph.to = end
     if (edges.has(i)) hidden.push([at, end])
-    for (const {0: note, index} of part.matchAll(footnote)) hidden.push([at + index, at + index + note.length])
+    for (const {0: note, index} of part.matchAll(notes)) hidden.push([at + index, at + index + note.length])
     if (!markdown) {
       if (quoted(i) && (quoted(i - 1) || quoted(i + 1))) hidden.push([at, at + /^(?:> ?)+/u.exec(part)[0].length])
     } else {

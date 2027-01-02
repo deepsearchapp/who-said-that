@@ -277,6 +277,28 @@ test('a full stop cannot hide the rest of the sentence', () => {
   assert.equal(find('The bridge will reopen on Friday, unless it rains.', 'The bridge will reopen on Friday').match, 'verbatim')
 })
 
+test('a footnote before the full stop does not make the sentence go on', () => {
+  for (const note of ['[1]', '[1][2]', '[1],[2]', ' [12]', '[1, 2]', '[3-5]', '[^a]', '[@record]', '[note 1]', '[N 2]'])
+    assert.equal(find(`Le pont ne rouvrira pas${note}. Il pleut.`, 'Le pont ne rouvrira pas.').match, 'verbatim', note)
+  assert.equal(find('Le pont va-t-il rouvrir[1] ?', 'Le pont va-t-il rouvrir.').match, 'candidate')
+  assert.deepEqual(find('The bridge will open [in 2030]. It rains.', 'The bridge will open.').marks, [{mark: '.', source: '[in 2030].'}])
+  assert.deepEqual(find('The bridge will open[1] on Friday.', 'The bridge will open.').marks, [{mark: '.', source: '[1] on Friday.'}])
+  assert.deepEqual(find('She says that they open[s].', 'She says that they open.').marks, [{mark: '.', source: '[s].'}])
+})
+
+test('footnotes that count up are not part of a sentence', () => {
+  const text = 'The bridge[1] opened in 1931,[2][3] and its towers[note 1] are of stone.[a] It closed[4],[5] in May.'
+  for (const query of ['The bridge opened in 1931, and its towers are of stone. It closed in May.', text])
+    assert.equal(find(text, query).match, 'verbatim', query)
+  assert.equal(find('پل[۱] باز نمی‌شود.[۲] باران[۳] می‌آید.', 'پل باز نمی‌شود. باران می‌آید.').match, 'verbatim')
+  const linked = 'The bridge[[1]](#note-1) opened in 1931,[\\[2\\]](https://example.org/bridge#note-2),[[3]](#note-3) and [1931](https://example.org/1931) was cold.'
+  assert.equal(find(linked, 'The bridge opened in 1931, and 1931 was cold.', markdown).match, 'verbatim')
+  // The place in a list is a part of the text, and so are the letters that an editor adds.
+  for (const [source, query] of [['Set x[1] first, then x[2] and x[3].', 'Set x first, then x and x.'], ['Use a[0], b[1] and c[2].', 'Use a, b and c.'],
+    ['They open[s] it.[1] It rains.[2] It snows.[3]', 'They open it.'], ['As shown in [1] and [2], it opens.[3]', 'As shown in and, it opens.']])
+    assert.notEqual(find(source, query).match, 'verbatim', source)
+})
+
 test('a quotation that ends with the quote is whole, even if the sentence goes on', () => {
   for (const [text, query] of [['“It opens on Friday,” she said.', 'It opens on Friday.'], ["'It opens on Friday', she said.", 'It opens on Friday.'],
     ['„Es öffnet am Freitag“, sagte sie.', '„Es öffnet am Freitag.“'], ['« Il ouvre vendredi », a-t-elle dit.', 'Il ouvre vendredi.']])
