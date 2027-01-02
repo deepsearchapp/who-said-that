@@ -23,8 +23,12 @@ function furniture(lines) {
   if (pages.length < 2) return found
   const keys = lines.map(line => clean(line).replace(/\d+/gu, '#'))
   const number = i => /^\W*(?:page )?(?:#|[ivxlc]+)\W*$/iu.test(keys[i])
+  const pageNumber = i => number(i) ? +/\d+/u.exec(lines[i]) || NaN : NaN
   for (const inward of [page => page, page => page.toReversed().map(b => b.toReversed())]) {
     const edges = pages.map(page => inward(page).slice(0, 8)), counts = new Map()
+    // A page number can stand right below the text or above it. It counts up from page to page.
+    const outer = edges.map(([block]) => block?.[0]), value = outer.map(pageNumber)
+    const counted = new Set(outer.filter((_, p) => value[p] === value[p - 1] + 1 || value[p] === value[p + 1] - 1))
     for (const edge of edges)
       for (const key of new Set(edge.flatMap(b => b.slice(0, 3)).map(i => keys[i]))) counts.set(key, (counts.get(key) ?? 0) + 1)
     const repeats = i => !number(i) && counts.get(keys[i]) >= Math.max(2, pages.length / 5) || /\[page [ivxlc]+\]$/iu.test(keys[i])
@@ -32,7 +36,7 @@ function furniture(lines) {
       const blocks = []
       for (const b of edge) {
         const whole = b.length === 1 && number(b[0]) || !blocks.length && b.length < 4 && b.some(repeats)
-        const body = whole ? b.length : b.findIndex(i => !repeats(i))
+        const body = whole ? b.length : b.findIndex(i => !repeats(i) && !counted.has(i))
         if (body) blocks.push(body < 0 ? b : b.slice(0, body))
         if (!whole && body >= 0) break
       }

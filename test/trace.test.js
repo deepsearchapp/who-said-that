@@ -177,6 +177,20 @@ test('a quote can cross a page and a line that ends in a hyphen', () => {
   assert.equal(find(text, 'return on Monday. 4). The end.').match, 'verbatim')
 })
 
+test('a page number can stand right below the text or above it', () => {
+  const parts = ['The council met.\nThe bridge will not re-', 'open before the inspec-', 'tors return in the year', '2031. We thank\nyou.']
+  const quote = 'The bridge will not reopen before the inspectors return in the year 2031. We thank you.'
+  for (const page of [(n, text) => `${text}\n- ${n} -\n\f`, (n, text) => `Page ${n}\n${text}\n\f`]) {
+    const found = find(parts.map((text, k) => page(k + 9, text)).join(''), quote)
+    assert.equal(found.match, 'verbatim')
+    assert.match(found.context, /council met/)
+  }
+  // Other numbers at the end of a page belong to the text.
+  const years = 'The bridge was built in\n1931\n\fand rebuilt in\n1987\n\fafter the flood.'
+  assert.equal(find(years, 'The bridge was built in 1931 and rebuilt in 1987 after the flood.').match, 'verbatim')
+  assert.equal(find(years, 'The bridge was built in and rebuilt in').match, 'candidate')
+})
+
 test('a quote can run over paragraphs and keeps their citations', () => {
   const r = check({news:'Water is safe [@wire].\n\nThe taps reopen today [@record].', wire:'Rain', record:'Water is safe.\n\nThe taps reopen today.'},
     {query: 'Water is safe. The taps reopen today.'})
