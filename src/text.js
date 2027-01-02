@@ -132,7 +132,8 @@ function countsUp(text) {
   }
   return steps > 1 && steps >= numbers.size / 2 && before.size >= places / 2 && !numbers.has(0)
 }
-export const sentence = /\S.*?(?:(?<=[.!?:]['"‘’“”«»)\]]{0,4})(?=\s)|$)/gsu
+// A full stop such as 。 needs no space behind it.
+export const sentence = /\S.*?(?:(?<=[.!?:]['"‘’“”«»)\]]{0,4})(?=\s)|(?<=[。｡！？។៕။]['"’”」』｣)）]{0,4})(?![。｡！？'"’”」』｣)）])|$)/gsu
 
 // The last place in a rising list that is not above x.
 function last(list, x) {
@@ -174,11 +175,11 @@ function view(shown, paragraphs, hidden) {
     text, toFile, after,
     // What is left of the sentence before or after a position.
     sentence(x, before) {
-      if (!before) return after(x).replace(/^[‘“«]?[\s,;:'"’”»)\]]*/u, '').match(sentence)?.[0] ?? ''
+      if (!before) return after(x).replace(/^[‘“«]?[\s,;:、，；：'"’”»」』｣)）\]]*/u, '').match(sentence)?.[0] ?? ''
       const start = text.slice(fromFile(paragraph(x).from), x)
       return start.match(sentence)?.at(-1).trim() ?? ''
     },
-    adjacent: (a, b) => paragraph(a - 1) === paragraph(b) && !/[.!?:;]['"‘’“”«»)\]]*\s/u.test(text.slice(a, b)),
+    adjacent: (a, b) => paragraph(a - 1) === paragraph(b) && !/[.!?:;]['"‘’“”«»)\]]*\s|[。｡！？：；។៕။]/u.test(text.slice(a, b)),
     *sentences() {
       for (const p of paragraphs) {
         const from = fromFile(p.from)
@@ -208,6 +209,9 @@ function headings(lines) {
   return found
 }
 
+const han = '[\\p{Script=Han}\\p{Script=Hiragana}\\p{Script=Katakana}ー\\u3001-\\u303F\\uFF01-\\uFF65]'
+const wrapped = new RegExp(`(?<=${han})\\n(?=${han})`, 'gu')
+
 export function read(text, {markdown = false, rfc = false, skip = 0} = {}) {
   const lines = tidy(text).split(/\r\n?|\n/u)
   const edges = furniture(lines)
@@ -221,8 +225,9 @@ export function read(text, {markdown = false, rfc = false, skip = 0} = {}) {
     const part = i < skip ? '' : clean(line)
     if (!part) { paragraph = undefined; continue }
     const at = size, end = at + part.length
-    // A word can continue after a hyphen at the end of the line.
-    parts.push(part, /[\p{L}\p{M}\p{N}][-‐‑]$/u.test(part) ? '\n' : ' ')
+    // A word can go on in the next line after a hyphen, and in Chinese or Japanese without one.
+    const next = clean(lines[i + 1] ?? '').replace(/^(?:> ?)+/u, '')
+    parts.push(part, /[\p{L}\p{M}\p{N}][-‐‑]$/u.test(part) || (part.slice(-2) + '\n' + next).match(wrapped) ? '\n' : ' ')
     size = end + 1
     starts.push(at)
     numbers.push(i + 1)
@@ -254,7 +259,7 @@ export function read(text, {markdown = false, rfc = false, skip = 0} = {}) {
   if (markdown) {
     const labels = new Set(lines.map(line => /^ {0,3}\[([^\]]+)\]:/u.exec(line)?.[1].toLowerCase()))
     for (const {from, to, code} of paragraphs)
-      if (!code) inline(shown.slice(from, to), labels, (a, b, char) => hidden.push([from + a, from + b, char]))
+      if (!code) inline(shown.slice(from, to).replaceAll('\n', ' '), labels, (a, b, char) => hidden.push([from + a, from + b, char]))
   }
   const views = [view(shown, paragraphs, hidden)]
   if (hidden.length) views.push(view(shown, paragraphs, []))
@@ -270,7 +275,7 @@ export function read(text, {markdown = false, rfc = false, skip = 0} = {}) {
       const cited = intro && shown[intro.to - 1] === ':' ? [intro, ...touched] : touched
       return {lines: [line(from), line(to - 1)], section: sections.findLast(s => s.at <= from)?.title ?? null,
         paragraphs: cited.map(p => shown.slice(p.from, p.to)),
-        context: (left > start ? '…' : '') + shown.slice(left, right).replaceAll('\n', ' ') + (right < end ? '…' : '')}
+        context: (left > start ? '…' : '') + shown.slice(left, right).replace(wrapped, '').replaceAll('\n', ' ') + (right < end ? '…' : '')}
     }
   }
 }

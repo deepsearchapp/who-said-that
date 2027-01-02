@@ -343,3 +343,52 @@ test('a footnote number is not a word, but a changed number is a change', () => 
   assert.equal(find('The bridge stays closed.12 Buses run.[13] Trams stop.', 'The bridge stays closed. Buses run. Trams stop.').match, 'verbatim')
   assert.equal(find('The rules in Art.6 of the treaty apply.', 'The rules in Art.5 of the treaty apply.').changes, '-Art.5 +Art.6')
 })
+
+// Minutes in Japanese, Chinese and Thai. Lines end in the middle of a word, and ２０１６ has digits of double width.
+const japanese = '議事録\n\n東京都の知事は「橋は金曜日に再\n開しない」と述べた。検査は月曜日に\n行われる。10万人が利用する橋は２０１６年に\nできた[1]。OpenAIは橋の模型を作った。'
+const chinese = '市长说：“桥不会在周五重新开放。”检查将于周一进行。'
+const thai = 'สะพานจะไม่เปิดอีกครั้งในวันศุกร์ ผู้ตรวจสอบจะกลับมาในวันจันทร์'
+
+test('a quote can be in a language without spaces between words', () => {
+  for (const [text, ...queries] of [
+    [japanese, '橋は金曜日に再開しない', '「橋は金曜日に再開しない。」', '東京都の知事は', '検査は月曜日に行われる。', '10万人が利用する橋は2016年にできた。', '利用する橋は 2016 年に'],
+    [chinese, '桥不会在周五重新开放', '「桥不会在周五重新开放。」', '检查将于周一进行。'],
+    [thai, 'สะพานจะไม่เปิดอีกครั้งในวันศุกร์', 'สะพาน จะไม่เปิดอีกครั้ง ในวันศุกร์'],
+    ['ຂົວຈະບໍ່ເປີດໃນວັນສຸກ', 'ຂົວຈະບໍ່ເປີດ'], ['ស្ពាននឹងមិនបើកនៅថ្ងៃសុក្រ', 'ស្ពាននឹងមិនបើក'], ['တံတားကို သောကြာနေ့တွင် ပြန်မဖွင့်ပါ', 'တံတားကို သောကြာနေ့တွင်']
+  ]) for (const query of queries) assert.equal(find(text, query).match, 'verbatim', query)
+  const found = find(japanese, '橋は金曜日に再開しない')
+  assert.deepEqual([found.lines, found.passage], [[3, 4], '橋は金曜日に再開しない'])
+  assert.match(found.context, /「橋は金曜日に再開しない」と述べた。/)
+})
+
+test('changed words in a language without spaces are shown whole', () => {
+  for (const [text, query, changes] of [
+    [japanese, '橋は金曜日に再開する', '-する +しない'], [japanese, '検査は火曜日に行われる。', '-火曜日 +月曜日'], [japanese, '20万人が利用する橋は', '-20万 +10万'],
+    [chinese, '桥将在周五重新开放', '-将 +不会'], [thai, 'สะพานจะเปิดอีกครั้งในวันศุกร์', '+ไม่']
+  ]) assert.deepEqual([find(text, query).match, find(text, query).changes], ['candidate', changes], query)
+  const marks = query => [find(japanese, query).match, ...find(japanese, query).marks.map(m => m.mark + ' = ' + m.source)]
+  for (const mark of ['…', '（中略）', '［…］']) assert.deepEqual(marks(`橋は${mark}再開しない`), ['abridged', '… = 金曜日に'])
+  assert.deepEqual(marks('橋は金曜日に。'), ['abridged', '. = 再開しない」と述べた。'])
+})
+
+test('a part of a longer word is not a quote, with or without spaces', () => {
+  // 京都 is Kyoto and 東京都 is Tokyo.
+  for (const query of ['京都の知事は', 'AIは橋の模型を作った', '0万人が利用する橋は']) assert.equal(find(japanese, query).match, 'candidate', query)
+  assert.equal(find(japanese, '東京都の知事').match, 'verbatim')
+  // Dictionaries don't know every number. They take 五人 (five people) out of 二十五人 (25 people).
+  for (const [text, query, changes] of [['二十五人が死亡した。', '五人が死亡した', '-五 +二十五'], ['数十人が死亡した。', '十人が死亡した', '-十 +数十'],
+    ['10万5千人が死亡した。', '5千人が死亡した', '-5千 +10万5千'], ['约 10 万人参加了活动。', '万人参加了活动', '-万 +10 万'], ['四国の計画は中止された。', '国の計画は中止された', '-国 +四国']]) {
+    const found = find(text, query)
+    assert.deepEqual([found.match, found.changes], ['candidate', changes])
+    assert.equal(found.edits.every(e => e.flag === 'quantity-or-symbol'), !changes.includes('国'))
+    assert.equal(find(text, text).match, 'verbatim')
+  }
+  assert.equal(find('她是唯一一个反对的人。', '一个反对的人').match, 'verbatim')
+})
+
+test('a quote without spaces can have 160 words', () => {
+  const text = '橋は金曜日に再開しない。'.repeat(30)
+  assert.equal(find(text, '橋は金曜日に再開しない。'.repeat(20)).match, 'verbatim')
+  assert.throws(() => find(text, '橋は金曜日に再開しない。'.repeat(30)), /up to 160/)
+  assert.throws(() => find('The bridge stays closed.', 'The bridge stays closed. '.repeat(21)), /Use 2–80 words/)
+})
